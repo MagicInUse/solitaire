@@ -39,10 +39,31 @@ export function isLegalDestination(board: GameState, source: CardSource, dest: D
   return !!pile && canMoveStack(fresh.cards, pile, dest.toType)
 }
 
-export function cardName(card: Card): string {
+export function cardName(card: Pick<Card, 'rank' | 'suit'>): string {
   const names: Partial<Record<Card['rank'], string>> = { 1: 'Ace', 11: 'Jack', 12: 'Queen', 13: 'King' }
   const rank = names[card.rank] ?? String(card.rank)
   return `${rank} of ${card.suit}`
+}
+
+const SUIT_SIGNS = { hearts: '♥', diamonds: '♦', clubs: '♣', spades: '♠' }
+/** "Q♥", for on-screen messages. The variation selector keeps the suit from turning into an emoji. */
+export function shortCardName({ rank, suit }: Pick<Card, 'rank' | 'suit'>): string {
+  return `${{ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[rank as number] ?? rank}${SUIT_SIGNS[suit]}\uFE0E`
+}
+
+/** "7 of hearts", or "7 of hearts and 2 cards" for a stack. */
+export function sourceName({ cards }: CardSource): string {
+  const others = cards.length - 1
+  return `${cardName(cards[0])}${others ? ` and ${others} ${others === 1 ? 'card' : 'cards'}` : ''}`
+}
+
+/** Every pile that would accept `source`. Identical targets, such as two empty columns, are all listed. */
+export function legalDestinations(board: GameState, source: CardSource): Destination[] {
+  const piles: Destination[] = [
+    ...board.foundations.map((_, toIndex) => ({ toType: 'foundation' as const, toIndex })),
+    ...board.tableau.map((_, toIndex) => ({ toType: 'tableau' as const, toIndex })),
+  ]
+  return piles.filter(dest => isLegalDestination(board, source, dest))
 }
 
 export function destinationName(dest: Destination): string {

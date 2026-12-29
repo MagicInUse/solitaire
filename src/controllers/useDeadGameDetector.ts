@@ -1,17 +1,21 @@
 import { useState } from 'react'
-import type React from 'react'
 import { useGameStore } from '../store/useGameStore'
 import type { BoardAnalysis } from './useBoardAnalysis'
 
-/** Only exhaustive visible-state exhaustion may open the modal. */
-export function useDeadGameDetector(analysis: BoardAnalysis): [boolean, React.Dispatch<React.SetStateAction<boolean>>] {
+/**
+ * Whether to tell the player that no progress is left. Only an exhaustive
+ * search of the visible cards may say so.
+ *
+ * Once waved away, it stays quiet while the player looks around or steps back,
+ * and speaks up again only after the game has been playable in between.
+ */
+export function useDeadGameDetector(analysis: BoardAnalysis): { deadGame: boolean; dismissDeadGame: () => void } {
   const dealId = useGameStore(s => s.dealId)
-  const [dismissed, setDismissed] = useState<string | null>(null)
-  const key = `${dealId}:${analysis.key}`
-  const dead = analysis.status === 'ready' && analysis.result?.status === 'no-progress' && dismissed !== key
-  const setDead: React.Dispatch<React.SetStateAction<boolean>> = value => {
-    const next = typeof value === 'function' ? value(dead) : value
-    setDismissed(next ? null : key)
+  const [quietDeal, setQuietDeal] = useState<number | null>(null)
+  const status = analysis.status === 'ready' ? analysis.result?.status : undefined
+  if (quietDeal !== null && (status === 'found' || status === 'won')) setQuietDeal(null)
+  return {
+    deadGame: status === 'no-progress' && quietDeal !== dealId,
+    dismissDeadGame: () => setQuietDeal(dealId),
   }
-  return [dead, setDead]
 }
