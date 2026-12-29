@@ -188,4 +188,28 @@ describe('shared analysis client', () => {
     await rejected
     expect(w.terminate).toHaveBeenCalledOnce()
   })
+
+  it('finishes a plan longer than the cache without searching again', async () => {
+    // 100 known cards to page through one at a time.
+    const b = state()
+    const stock = Array.from({ length: 100 }, (_, i) => i % 52 + 1)
+    const board = { stock, waste: [], foundations: [0, 0, 0, 0], tableau: [[], [], [], [], [], [], []] }
+    const plan = stock.map(() => ({ kind: 'draw' as const }))
+    const factory = vi.fn(() => {
+      const w = new FakeWorker()
+      w.postMessage = ({ id }) => queueMicrotask(() => w.onmessage?.({ data: { id, result: {
+        status: 'found', goal: 'foundation', plan, stats: { expanded: 1, discovered: 1, elapsedMs: 1 },
+      } } } as MessageEvent))
+      return w
+    })
+    const client = new AnalysisClient(factory)
+    let input: AnalysisInput = { ...b, drawMode: 1, board }
+    for (let step = 0; step < plan.length; step++) {
+      const result = await client.request(input, new AbortController().signal)
+      expect(result).toMatchObject({ plan: { length: plan.length - step } })
+      if (step < plan.length - 1) input = nextVisibleInput(input, plan[step])!
+    }
+    expect(factory).toHaveBeenCalledOnce()
+    client.dispose()
+  })
 })

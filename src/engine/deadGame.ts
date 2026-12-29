@@ -10,7 +10,7 @@
 import type { Pile } from '../types/cards'
 import { computeHints, filterUsefulHints } from './hints'
 import { analyze, visibleBoard } from './analysis'
-import type { Board } from './gameActions'
+import { applyDraw, applyRecycle, type Board } from './gameActions'
 
 type Tableau = [Pile, Pile, Pile, Pile, Pile, Pile, Pile]
 type Foundations = [Pile, Pile, Pile, Pile]
@@ -86,13 +86,11 @@ export function isDeadGame({
 
     // Otherwise traverse: draw if able, else recycle if allowed.
     if (node.stock.length > 0) {
-      const count    = Math.min(drawMode, node.stock.length)
-      const newStock = node.stock.slice(0, node.stock.length - count)
-      const drawn    = node.stock.slice(node.stock.length - count).map(c => ({ ...c, faceUp: true }))
-      enqueue({ stock: newStock, waste: [...node.waste, ...drawn], recyclesLeft: node.recyclesLeft })
+      const next = applyDraw({ ...node, foundations, tableau }, drawMode)
+      enqueue({ stock: next.stock, waste: next.waste, recyclesLeft: node.recyclesLeft })
     } else if (node.recyclesLeft > 0 && node.waste.length > 0) {
-      const newStock = [...node.waste].reverse().map(c => ({ ...c, faceUp: false }))
-      enqueue({ stock: newStock, waste: [], recyclesLeft: node.recyclesLeft - 1 })
+      const next = applyRecycle({ ...node, foundations, tableau })
+      enqueue({ stock: next.stock, waste: next.waste, recyclesLeft: node.recyclesLeft - 1 })
     }
   }
 
@@ -156,13 +154,11 @@ export function hasReachableProgress({
 
     // Traverse the stock/waste frontier: draw if able, else recycle if allowed.
     if (node.stock.length > 0) {
-      const count    = Math.min(drawMode, node.stock.length)
-      const newStock = node.stock.slice(0, node.stock.length - count)
-      const drawn    = node.stock.slice(node.stock.length - count).map(c => ({ ...c, faceUp: true }))
-      enqueue({ stock: newStock, waste: [...node.waste, ...drawn], recyclesLeft: node.recyclesLeft })
+      const next = applyDraw({ ...node, foundations, tableau }, drawMode)
+      enqueue({ stock: next.stock, waste: next.waste, recyclesLeft: node.recyclesLeft })
     } else if (node.recyclesLeft > 0 && node.waste.length > 0) {
-      const newStock = [...node.waste].reverse().map(c => ({ ...c, faceUp: false }))
-      enqueue({ stock: newStock, waste: [], recyclesLeft: node.recyclesLeft - 1 })
+      const next = applyRecycle({ ...node, foundations, tableau })
+      enqueue({ stock: next.stock, waste: next.waste, recyclesLeft: node.recyclesLeft - 1 })
     }
   }
 
