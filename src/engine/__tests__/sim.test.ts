@@ -38,6 +38,7 @@ import {
   type Placement,
   type Liveness,
 } from '../solver'
+import { searchForProgress } from './drill'
 
 // ─── Tunables ──────────────────────────────────────────────────────────────────
 
@@ -68,7 +69,7 @@ type FindingKind =
   | 'REDUNDANT-HINT' // AI played a move the oracle deems a pure shuffle
   | 'FALSE-DEAD-MODAL' // isDeadGame===true but oracle says the game is alive
   | 'MISSED-DEAD' // isDeadGame===false but oracle says the game is dead
-  | 'AI-MISSED-PROGRESS' // AI idled while the oracle proves a productive move remained
+  | 'AI-MISSED-PROGRESS' // AI idled though progress was reachable
 
 interface Finding {
   kind: FindingKind
@@ -212,20 +213,14 @@ function driveSeed(seed: string): SeedResult {
 
     if (action.type === 'idle') {
       terminal = 'idle'
-      // AI gave up. Under the ratified 3-axis model this is only a finding when
-      // the independent oracle proves a genuinely PRODUCTIVE move still existed
-      // (AI-MISSED-PROGRESS). An alive-but-stuck board with no productive move
-      // is a clean stop (STUCK-CLEAN) — not an accusation.
+      // Stopping is only a finding when a line to progress demonstrably exists.
       if (!isWon(board)) {
-        const productive = enumeratePlacements(board, true).some(
-          (p) => redundancyOracle(board, p) === 'productive',
-        )
-        if (productive) {
+        if (searchForProgress(board) === 'progress') {
           findings.push({
             kind: 'AI-MISSED-PROGRESS',
             seed,
             step: steps,
-            detail: 'AI idle but a productive move exists',
+            detail: 'AI idle but progress is reachable',
           })
         }
       }
@@ -297,7 +292,7 @@ const SEVERITY: Record<FindingKind, number> = {
   'ILLEGAL-MOVE': 0, // rulebook violation — the worst
   'MISSED-DEAD': 1, // game is dead, production lets the player spin
   'FALSE-DEAD-MODAL': 2, // modal pops while the game is alive
-  'AI-MISSED-PROGRESS': 3, // AI idled while a productive move remained (progress-axis drift)
+  'AI-MISSED-PROGRESS': 3, // AI idled though progress was reachable
   'REDUNDANT-HINT': 4, // AI plays a pointless shuffle
   'AI-LOOP': 5, // AI cycles
 }

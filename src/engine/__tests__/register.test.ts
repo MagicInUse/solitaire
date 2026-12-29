@@ -10,8 +10,7 @@
  * The register is GENERATED, never hand-authored, so it can never drift from
  * the code that produces it.  It is printed to the console every run and, when
  * `WRITE_REGISTER=1` is set, written to fixtures/ISSUE_REGISTER.md as a
- * shareable artifact.  The only hard contract is that aggregation is
- * deterministic and covers every seed.
+ * shareable artifact.  Aggregation must cover every seed and find no issue.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -33,7 +32,7 @@ const KIND_META: Record<
   'AI-MISSED-PROGRESS': {
     severity: 2,
     axis: 'AXIS 2/3 — Progress drift',
-    title: 'AI idles though the oracle proves a productive move was available',
+    title: 'AI idles though a full search finds a line to progress',
   },
   'AI-LOOP': {
     severity: 3,
@@ -44,6 +43,11 @@ const KIND_META: Record<
     severity: 8,
     axis: 'AXIS 2/3 — Progress',
     title: 'AI stopped correctly: alive but no productive move (no issue)',
+  },
+  'STUCK-UNPROVEN': {
+    severity: 7,
+    axis: 'AXIS 2/3 — Progress',
+    title: 'AI stopped; too many positions to double-check here',
   },
   WON: { severity: 9, axis: '—', title: 'Game won (no issue)' },
   STOPPED: { severity: 9, axis: '—', title: 'Stopped, agrees dead (no issue)' },
@@ -84,6 +88,8 @@ describe('consolidated issue register', () => {
     // Hard contract: every seed classified exactly once.
     const total = Object.values(outcomes).reduce((s, n) => s + n, 0)
     expect(total).toBe(SEED_COUNT)
+    // These three are always bugs.
+    expect(issues.map(issue => `${issue.kind}: ${issue.seeds.join(', ')}`)).toEqual([])
   })
 })
 

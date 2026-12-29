@@ -25,6 +25,7 @@ import { isDeadGame } from '../deadGame'
 import { getAIMove } from '../../utils/aiPlayer'
 import type { PlanAction } from '../../engine/planner'
 import {
+  applyPlacement,
   enumeratePlacements,
   livenessOracle,
   redundancyOracle,
@@ -99,12 +100,56 @@ function isWon(b: Board): boolean {
   return b.foundations.every((f) => f.length === 13)
 }
 
+// ─── Was the AI right to stop? ─────────────────────────────────────────────────
+
+/** Enough to settle small endings quickly. Larger ones stay unproven here. */
+const STUCK_STATE_CAP = 10_000
+
+/**
+ * Tries every legal sequence from `board`, sharing no search code with the
+ * planner: can one turn over a card or add one to the foundations?
+ *
+ * "This move cannot be reversed within a few steps" is not evidence. Boards full
+ * of shuffles pass that test without a single card ever coming loose.
+ */
+export function searchForProgress(board: Board): 'progress' | 'stuck' | 'unproven' {
+  const count = (b: Board) => ({
+    home: b.foundations.reduce((n, pile) => n + pile.length, 0),
+    hidden: b.tableau.flat().filter(card => !card.faceUp).length,
+  })
+  // Which column or foundation slot holds a pile makes no difference.
+  const key = (b: Board) => [
+    b.stock.length, b.waste.map(card => card.id).join(),
+    b.foundations.map(pile => pile.at(-1)?.id).sort().join(),
+    b.tableau.map(pile => pile.map(card => card.id).join('.')).sort().join('|'),
+  ].join('/')
+  const start = count(board)
+  const seen = new Set([key(board)])
+  const queue = [board]
+  for (const state of queue) {
+    const next = enumeratePlacements(state, true).map(move => applyPlacement(state, move))
+    if (state.stock.length) next.push(applyDraw(state, DRAW_MODE))
+    else if (state.waste.length) next.push(applyRecycle(state))
+    for (const child of next) {
+      const { home, hidden } = count(child)
+      if (home > start.home || hidden < start.hidden) return 'progress'
+      const id = key(child)
+      if (seen.has(id)) continue
+      if (seen.size >= STUCK_STATE_CAP) return 'unproven'
+      seen.add(id)
+      queue.push(child)
+    }
+  }
+  return 'stuck'
+}
+
 // ─── The drill ─────────────────────────────────────────────────────────────────
 
 export type DecisiveKind =
   | 'FALSE-DEAD-MODAL'
   | 'AI-MISSED-PROGRESS'
   | 'STUCK-CLEAN'
+  | 'STUCK-UNPROVEN'
   | 'AI-LOOP'
   | 'WON'
   | 'STOPPED'
@@ -172,15 +217,19 @@ export function drillSeed(seed: string): DrillResult {
       // The AI chose to stop.  Classify that decision against the 3-axis model:
       //   • won            → WON (correct terminal)
       //   • liveness-dead  → STOPPED (correct: no legal move of any kind remains)
-      //   • alive + some oracle-PRODUCTIVE move existed → AI-MISSED-PROGRESS (bug)
-      //   • alive + no productive move                  → STUCK-CLEAN (correct idle)
+      //   • alive + a line to progress exists           → AI-MISSED-PROGRESS (bug)
+      //   • alive + every line tried, none progresses   → STUCK-CLEAN (correct idle)
+      //   • alive + too many lines to try them all      → STUCK-UNPROVEN
       if (isWon(board)) return { seed, kind: 'WON', step: steps, report: `seed ${seed}: won at step ${steps}` }
       if (deadProd(board)) return { seed, kind: 'STOPPED', step: steps, report: `seed ${seed}: stopped (agrees dead) at step ${steps}` }
-      const productive = enumeratePlacements(board, true).find(p => redundancyOracle(board, p) === 'productive')
-      if (productive) {
-        return { seed, kind: 'AI-MISSED-PROGRESS', step: steps, report: explainMissedProgress(seed, steps, board) }
+      switch (searchForProgress(board)) {
+        case 'progress':
+          return { seed, kind: 'AI-MISSED-PROGRESS', step: steps, report: explainMissedProgress(seed, steps, board) }
+        case 'stuck':
+          return { seed, kind: 'STUCK-CLEAN', step: steps, report: explainStuckClean(seed, steps, board) }
+        case 'unproven':
+          return { seed, kind: 'STUCK-UNPROVEN', step: steps, report: `seed ${seed}: stopped at step ${steps}; ${summarise(board)}` }
       }
-      return { seed, kind: 'STUCK-CLEAN', step: steps, report: explainStuckClean(seed, steps, board) }
     }
 
     if (action.type === 'move') {
@@ -233,32 +282,17 @@ function explainFalseDead(seed: string, step: number, board: Board): string {
   return lines.join('\n')
 }
 
-/**
- * AI idled while the oracle proves a genuinely PRODUCTIVE move was available —
- * a real bug: the production hint filter suppressed advancement the AI should
- * have taken.  Lists the productive moves the oracle found and how production
- * scored each, exposing the surviving progress-axis drift.
- */
+/** AI idled although some sequence of legal moves gets somewhere: a real bug. */
 function explainMissedProgress(seed: string, step: number, board: Board): string {
   const lines: string[] = []
   lines.push(`SEED ${seed} — AI-MISSED-PROGRESS at step ${step}`)
   lines.push(`  board: ${summarise(board)}`)
-  lines.push(`  production getAIMove() => idle, but the oracle found a productive move`)
+  lines.push(`  production getAIMove() => idle, but a full search found a line to progress`)
 
   const raw = computeHints(board)
   const useful = filterUsefulHints(raw, board.tableau, board.foundations, board.waste)
   lines.push(`  computeHints()=${raw.length} raw, filterUsefulHints()=${useful.length} useful`)
 
-  const legal = enumeratePlacements(board, true)
-  const productive = legal.filter(p => redundancyOracle(board, p) === 'productive')
-  lines.push(`  oracle-productive moves the AI skipped: ${productive.length}`)
-  for (const p of productive.slice(0, 12)) {
-    const prodView = `production classifyMove=${classifyMove(board, p as unknown as Hint)}`
-    lines.push(`    • ${nameMove(board, p)}  —  ${prodView}`)
-  }
-  lines.push(`  diagnosis: filterUsefulHints rejected an advancement the redundancy oracle`)
-  lines.push(`             proves is productive — the surviving progress-axis drift between`)
-  lines.push(`             the hint filter and the oracle.`)
   return lines.join('\n')
 }
 
