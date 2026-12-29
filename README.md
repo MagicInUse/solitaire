@@ -18,6 +18,7 @@ A polished, mobile-first Klondike Solitaire PWA. Plays in landscape or portrait 
 - **AI4ME** — plays the game for you, at three speeds. Any move of your own takes over again
 - **Fair play** — hints and AI4ME see only what you can see: face-up cards, and cards that were turned over earlier in the game. Hidden cards never reach the search
 - **Stuck games** — a dialog tells you when nothing you can see leads anywhere, and offers undo, restart or a new game. It appears only when that is proven
+- **Replay a deal** — **Menu → New game** restarts the current deal, or brings back the last one you played, even after a reload
 - **Finish** — once every card is face-up and in reach, one button plays the rest
 - **Saved as you play** — the game, its clock and its rules survive reloads and restarts. Damaged saves are repaired or replaced, never fatal
 
