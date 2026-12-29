@@ -10,42 +10,57 @@ import { useOptionsStore } from '../../../store/useOptionsStore'
 import { Button } from '../../ui/Button'
 import { describeRules } from './describeRules'
 
+type Start = 'new' | 'restart'
+
+const GIVE_UP: Record<Start, string> = {
+  new: 'Give up and deal a new game',
+  restart: 'Give up and restart this deal',
+}
+
 export function NewGamePanel({ onClose }: { onClose: () => void }) {
   const newGame    = useGameStore((s) => s.newGame)
   const seed       = useGameStore((s) => s.seed)
   const inProgress = useGameStore(isInProgress)
   const started    = useGameStore(isStarted)
   const options    = useOptionsStore()
-  const [confirming, setConfirming] = useState<'new' | 'restart' | null>(null)
+  const [asked, setAsked] = useState<Start | null>(null)
+  const [confirming, setConfirming] = useState(false)
 
-  function start(kind: 'new' | 'restart') {
-    if (inProgress && confirming !== kind) {
-      setConfirming(kind)
-      return
-    }
+  function deal(kind: Start) {
     newGame(kind === 'restart' ? seed : undefined)
     onClose()
   }
 
-  if (confirming) {
+  function start(kind: Start) {
+    if (!inProgress) return deal(kind)
+    setAsked(kind)
+    setConfirming(true)
+  }
+
+  // The keys keep React from turning a button of one view into a button of the
+  // other. It would hold on to the focus, and a second Enter would give up the game.
+  if (confirming && asked) {
     return (
-      <div className="flex flex-col gap-4" role="alert">
+      <div key="confirm" className="flex flex-col gap-4" role="alert">
         <p className="text-white text-[14px] leading-relaxed">
           This gives up your current game and counts it as a loss.
         </p>
-        <Button autoFocus onClick={() => setConfirming(null)}>Keep playing</Button>
-        <Button variant="danger" onClick={() => start(confirming)}>
-          {confirming === 'new' ? 'Give up and deal a new game' : 'Give up and restart this deal'}
+        <Button autoFocus onClick={() => setConfirming(false)}>Keep playing</Button>
+        {/* It appears under the pointer, so the rest of a double-click must not press it. */}
+        <Button variant="danger" onClick={(event) => { if (event.detail <= 1) deal(asked) }}>
+          {GIVE_UP[asked]}
         </Button>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div key="choose" className="flex flex-col gap-4">
       <p className="menu-note">{describeRules(options)} You can change this under Rules.</p>
-      <Button variant="primary" onClick={() => start('new')}>New game</Button>
-      {started && seed && <Button onClick={() => start('restart')}>Restart this deal</Button>}
+      <Button variant="primary" autoFocus={asked === 'new'} onClick={() => start('new')}>New game</Button>
+      {started && seed && (
+        <Button autoFocus={asked === 'restart'} onClick={() => start('restart')}>Restart this deal</Button>
+      )}
     </div>
   )
 }
