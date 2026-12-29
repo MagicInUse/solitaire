@@ -263,6 +263,80 @@ describe('the rules of a game', () => {
   })
 })
 
+describe('going back to the previous deal', () => {
+  /** Deals `seed` and touches it, so that it counts as played. */
+  const play = (game: Awaited<ReturnType<typeof load>>['game'], seed: string) => {
+    game.getState().newGame(seed)
+    game.getState().drawFromStock()
+  }
+
+  it('has nothing to offer at first, or after a deal that was never touched', async () => {
+    const { game, previousDeal } = await load()
+    expect(previousDeal(game.getState())).toBeNull()
+    game.getState().newGame('untouched')
+    game.getState().newGame()
+    expect(previousDeal(game.getState())).toBeNull()
+  })
+
+  it('brings back the same cards, also after a reload', async () => {
+    const before = await load()
+    before.game.getState().newGame('first')
+    const { stock, tableau } = before.game.getState()
+    before.game.getState().drawFromStock()
+    before.game.getState().newGame()
+
+    const { game, previousDeal } = await load()
+    expect(previousDeal(game.getState())).toBe('first')
+    game.getState().newGame(previousDeal(game.getState())!)
+    expect(game.getState()).toMatchObject({ seed: 'first', stock, tableau, moveLog: [] })
+  })
+
+  it('skips deals that were passed over without playing', async () => {
+    const { game, previousDeal } = await load()
+    play(game, 'first')
+    game.getState().newGame('second')
+    game.getState().newGame('third')
+    expect(previousDeal(game.getState())).toBe('first')
+  })
+
+  it('switches between two deals, and never offers the one on the table', async () => {
+    const { game, previousDeal } = await load()
+    play(game, 'first')
+    game.getState().newGame('second')
+    game.getState().newGame('first')
+    expect(previousDeal(game.getState())).toBeNull()
+    play(game, 'second')
+    play(game, 'first')
+    expect(previousDeal(game.getState())).toBe('second')
+  })
+
+  it('still knows the previous deal after a restart', async () => {
+    const { game, previousDeal } = await load()
+    play(game, 'first')
+    play(game, 'second')
+    play(game, 'second')
+    expect(previousDeal(game.getState())).toBe('first')
+  })
+
+  it('works after a win, without adding a loss', async () => {
+    save('solitaire-game', almostWon(), 5)
+    const { game, stats, previousDeal } = await load()
+    game.getState().moveCards(LAST_MOVE)
+    game.getState().newGame()
+    expect(previousDeal(game.getState())).toBe('x')
+    expect(stats.getState().gamesPlayed).toBe(0)
+  })
+
+  it('ignores a damaged or missing value', async () => {
+    for (const previousSeed of [undefined, 42, '', 'x'.repeat(10_000)]) {
+      save('solitaire-game', { ...almostWon(), previousSeed }, 5)
+      const { game, previousDeal } = await load()
+      expect(previousDeal(game.getState())).toBeNull()
+      expect(game.getState().moveCount).toBe(90)
+    }
+  })
+})
+
 describe('seeds from links', () => {
   it('accepts short text and nothing else', async () => {
     const { readSeed } = await import('../validation')

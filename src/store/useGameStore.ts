@@ -79,6 +79,8 @@ interface GameStore {
 
   /** String seed that produced this game's deal; enables exact replay. */
   seed: string
+  /** Seed of the last other deal that was played, or '' if there is none to go back to. */
+  previousSeed: string
   /**
    * Ordered log of every board-mutating action this game (draw, recycle,
    * move, flip, undo).  Combined with `seed` it deterministically
@@ -135,6 +137,10 @@ interface GameStore {
 export const isStarted = (s: Pick<GameStore, 'moveLog'>) => s.moveLog.length > 0
 export const isInProgress = (s: Pick<GameStore, 'moveLog' | 'won'>) => isStarted(s) && !s.won
 
+/** The deal "Replay previous deal" brings back; null when there is none, or it is the one on the table. */
+export const previousDeal = (s: Pick<GameStore, 'seed' | 'previousSeed'>) =>
+  s.previousSeed && s.previousSeed !== s.seed ? s.previousSeed : null
+
 export const recyclesLeft = (s: Pick<GameStore, 'rules' | 'recycleCount'>) =>
   s.rules.stockRecycles === 'unlimited' ? Infinity : Math.max(0, s.rules.stockRecycles - s.recycleCount)
 
@@ -151,6 +157,7 @@ export const useGameStore = create<GameStore>()(
     (set, get) => ({
       ...dealKlondike(),
       ...FRESH,
+      previousSeed: '',
       rules: rulesFrom(useOptionsStore.getState()),
       isDealing: false,
       dealId: 0,
@@ -161,9 +168,13 @@ export const useGameStore = create<GameStore>()(
         if (isInProgress(previous) && !previous.resultRecorded) {
           useStatsStore.getState().recordLoss({ alreadyPlayed: previous.countedAtDeal })
         }
+        const deal = dealKlondike(seed ? { seed } : {})
         set({
-          ...dealKlondike(seed ? { seed } : {}),
+          ...deal,
           ...FRESH,
+          // A deal nobody touched is not worth going back to, and restarting a
+          // deal does not make it the previous one.
+          previousSeed: isStarted(previous) && previous.seed !== deal.seed ? previous.seed : previous.previousSeed,
           rules: rulesFrom(useOptionsStore.getState()),
           isDealing: true,
           dealId: previous.dealId + 1,
@@ -244,11 +255,11 @@ export const useGameStore = create<GameStore>()(
       version: 5,
       storage: safeStorage<PersistedGame>(),
       partialize: ({
-        stock, waste, foundations, tableau, seed, moveLog, rules, won, moveCount, undosUsed, recycleCount,
-        elapsedSeconds, autoPlayed, resultRecorded, countedAtDeal,
+        stock, waste, foundations, tableau, seed, previousSeed, moveLog, rules, won, moveCount, undosUsed,
+        recycleCount, elapsedSeconds, autoPlayed, resultRecorded, countedAtDeal,
       }) => ({
-        stock, waste, foundations, tableau, seed, moveLog, rules, won, moveCount, undosUsed, recycleCount,
-        elapsedSeconds, autoPlayed, resultRecorded, countedAtDeal,
+        stock, waste, foundations, tableau, seed, previousSeed, moveLog, rules, won, moveCount, undosUsed,
+        recycleCount, elapsedSeconds, autoPlayed, resultRecorded, countedAtDeal,
       }),
       // v4 -> v5: keep the game. It was counted as played when it was dealt, and
       // a finished one is already in the stats.
@@ -264,7 +275,7 @@ export const useGameStore = create<GameStore>()(
 )
 
 type PersistedGame = Pick<GameStore,
-  'stock' | 'waste' | 'foundations' | 'tableau' | 'seed' | 'moveLog' | 'rules' | 'won' | 'moveCount' |
+  'stock' | 'waste' | 'foundations' | 'tableau' | 'seed' | 'previousSeed' | 'moveLog' | 'rules' | 'won' | 'moveCount' |
   'undosUsed' | 'recycleCount' | 'elapsedSeconds' | 'autoPlayed' | 'resultRecorded' | 'countedAtDeal'>
 
 function restoreGame(persisted: unknown, current: GameStore): Partial<GameStore> {
@@ -277,6 +288,7 @@ function restoreGame(persisted: unknown, current: GameStore): Partial<GameStore>
   return {
     ...board,
     seed, moveLog,
+    previousSeed: readSeed(saved.previousSeed) ?? '',
     history: recallGame(seed, moveLog, board)?.history ?? [],
     rules: moveLog.length ? readRules(saved.rules, current.rules) : current.rules,
     won: checkWin(board.foundations),

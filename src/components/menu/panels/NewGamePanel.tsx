@@ -1,25 +1,27 @@
 /**
  * @module NewGamePanel
- * Starts a new deal or the same one again. Giving up a game in progress counts
+ * Starts a new deal, the same one again or the one before it. Giving up a game in progress counts
  * as a loss, so that takes a second press.
  */
 
 import { useState } from 'react'
-import { isInProgress, isStarted, useGameStore } from '../../../store/useGameStore'
+import { isInProgress, isStarted, previousDeal, useGameStore } from '../../../store/useGameStore'
 import { useOptionsStore } from '../../../store/useOptionsStore'
 import { Button } from '../../ui/Button'
 import { describeRules } from './describeRules'
 
-type Start = 'new' | 'restart'
+type Start = 'new' | 'restart' | 'previous'
 
 const GIVE_UP: Record<Start, string> = {
   new: 'Give up and deal a new game',
   restart: 'Give up and restart this deal',
+  previous: 'Give up and replay the previous deal',
 }
 
 export function NewGamePanel({ onClose }: { onClose: () => void }) {
   const newGame    = useGameStore((s) => s.newGame)
   const seed       = useGameStore((s) => s.seed)
+  const previous   = useGameStore(previousDeal)
   const inProgress = useGameStore(isInProgress)
   const started    = useGameStore(isStarted)
   const options    = useOptionsStore()
@@ -27,7 +29,7 @@ export function NewGamePanel({ onClose }: { onClose: () => void }) {
   const [confirming, setConfirming] = useState(false)
 
   function deal(kind: Start) {
-    newGame(kind === 'restart' ? seed : undefined)
+    newGame({ new: undefined, restart: seed, previous: previous ?? undefined }[kind])
     onClose()
   }
 
@@ -60,6 +62,9 @@ export function NewGamePanel({ onClose }: { onClose: () => void }) {
       <Button variant="primary" autoFocus={asked === 'new'} onClick={() => start('new')}>New game</Button>
       {started && seed && (
         <Button autoFocus={asked === 'restart'} onClick={() => start('restart')}>Restart this deal</Button>
+      )}
+      {previous && (
+        <Button autoFocus={asked === 'previous'} onClick={() => start('previous')}>Replay previous deal</Button>
       )}
     </div>
   )

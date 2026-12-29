@@ -52,7 +52,8 @@ export function HowToPlayPanel() {
       <h3>Not every deal can be won</h3>
       <p>
         If you get stuck, ask for a hint, undo a few moves, or restart the deal. The game tells you
-        when nothing you can see leads any further.
+        when nothing you can see leads any further. Already moved on? New game in this menu can bring
+        back the deal you played before.
       </p>
     </div>
   )
