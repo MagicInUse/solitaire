@@ -5,23 +5,8 @@
 
 import type { Pile } from '../types/cards'
 import {
-  CARD_H,
-  FACEDOWN_OFFSET,
-  FACEUP_OFFSET,
-  MIN_FACEDOWN_OFFSET,
-  MIN_FACEUP_OFFSET,
-  TABLEAU_AVAILABLE_H,
-  CANVAS_H,
-  CANVAS_H_PORTRAIT,
-  TABLEAU_TOP,
-  TABLEAU_TOP_PHONE,
-  PADDING,
+  CARD_H, FACEDOWN_OFFSET, FACEUP_OFFSET, MIN_FACEDOWN_OFFSET, MIN_FACEUP_OFFSET,
 } from '../constants/canvas'
-
-export function getTableauAvailableHeight(layout: 'portrait' | 'landscape', isPhone = false): number {
-  const canvasHeight = layout === 'portrait' ? CANVAS_H_PORTRAIT : CANVAS_H
-  return canvasHeight - (isPhone ? TABLEAU_TOP_PHONE : TABLEAU_TOP) - PADDING
-}
 
 /**
  * Compute the per-column face-up and face-down card offsets.
@@ -38,14 +23,12 @@ export function getTableauAvailableHeight(layout: 'portrait' | 'landscape', isPh
  *
  * @param pile - The ordered array of cards in a single tableau column.
  * @param tableauAvailableH - Available vertical space for the tableau area.
- *   Defaults to `TABLEAU_AVAILABLE_H` (landscape). Pass the portrait value
- *   when rendering in portrait orientation.
  * @returns `fuOffset` — pixel gap between face-up cards;
  *          `fdOffset` — pixel gap between face-down cards.
  */
 export function computeColumnOffsets(
   pile: Pile,
-  tableauAvailableH: number = TABLEAU_AVAILABLE_H,
+  tableauAvailableH: number,
 ): { fuOffset: number; fdOffset: number } {
   if (pile.length <= 1) return { fuOffset: FACEUP_OFFSET, fdOffset: FACEDOWN_OFFSET }
 
@@ -83,3 +66,6 @@ export function computeColumnOffsets(
 
   return { fuOffset, fdOffset }
 }
+
+/** How many waste cards are fanned out. */
+export const visibleWaste = (wasteLength: number, drawMode: 1 | 3) => Math.min(drawMode, wasteLength)

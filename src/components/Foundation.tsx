@@ -1,94 +1,67 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState } from 'react'
 import { useDroppable } from "@dnd-kit/core"
 import { clsx } from "clsx"
 import { motion, AnimatePresence } from 'framer-motion'
-import { CardView } from "./CardView"
+import { CardView, type OnTap } from "./CardView"
 import { CardFace } from "./CardFace"
 import type { Card, Pile } from "../types/cards"
-import type { DragSourceInfo } from "./TableauColumn"
 import { useAnimations } from '../hooks/useAnimations'
 import { DURATION } from '../constants/animations'
+import { cardName, type CardSource } from '../controllers/interactions'
+import { spotId } from '../controllers/boardCursor'
 
-const SUIT_SYMBOLS = ["\u2665", "\u2666", "\u2663", "\u2660"]
-
-/** Props for {@link Foundation}. */
 interface FoundationProps {
-  /** Zero-based foundation slot index (0 = ♥, 1 = ♦, 2 = ♣, 3 = ♠). */
+  /** Zero-based slot index. Any Ace may start any slot. */
   index: number
   /** Current cards stacked on this foundation, ordered Ace → King. */
   pile: Pile
-  /** Active drag source info used to ghost the card being dragged away. */
-  dragSourceInfo: DragSourceInfo | null
-  /** Canvas scale factor from {@link useGameScale}. */
+  dragSourceInfo: CardSource | null
   scale: number
-  /**
-   * Card to render as a semi-transparent drop preview when a valid card
-   * is being hovered over this foundation.
-   */
+  onTap: OnTap
+  onTapPile: () => void
+  cursorId: string
+  /** Translucent preview of a legal drop. */
   previewCard?: Card
-  /**
-   * When true, renders a golden glow ring to indicate this foundation
-   * is the target of the active hint.
-   */
+  /** Source or target of the active hint. */
   hinted?: boolean
   selected?: boolean
   legalTarget?: boolean
-  onDestination?: () => void
-  onDoubleClick?: React.ComponentProps<typeof CardView>['onDoubleClick']
-  isGestureSuppressed?: () => boolean
 }
 
-/**
- * One of the four foundation piles in the top-right of the board.
- *
- * - Registers as a dnd-kit drop target (`foundation-{index}`).
- * - Renders the topmost card via {@link CardView} (draggable back to tableau).
- * - Shows the suit symbol placeholder when empty or ghosted.
- * - Renders an optional {@link CardFace} preview overlay while a valid card
- *   hovers above the slot.
- */
-export function Foundation({ index, pile, dragSourceInfo, scale, previewCard, hinted,
-  selected, legalTarget, onDestination, onDoubleClick, isGestureSuppressed }: FoundationProps) {
+/** One of the four foundation piles: a drop target showing its top card. */
+export function Foundation({
+  index, pile, dragSourceInfo, scale, onTap, onTapPile, cursorId, previewCard,
+  hinted = false, selected = false, legalTarget = false,
+}: FoundationProps) {
   const { setNodeRef } = useDroppable({
     id: `foundation-${index}`,
     data: { toType: "foundation", toIndex: index },
   })
-
   const animationsEnabled = useAnimations()
 
-  // Pop-in: each time a card is ADDED to this foundation, bump `popKey` so the
-  // arriving card remounts and springs from a smaller scale — immediate, tactile
-  // feedback that lands the instant the card arrives (no delay) and reads as the
-  // card "snapping" home. Removing a card (drag-back) leaves popKey unchanged, so
-  // the card below doesn't pop.
-  const [popKey, setPopKey] = useState(0)
-  const prevLenRef = useRef(pile.length)
-  useEffect(() => {
-    if (pile.length > prevLenRef.current) {
-      setPopKey((k) => k + 1)
-    }
-    prevLenRef.current = pile.length
-  }, [pile.length])
+  // Each card that is ADDED pops in from a smaller scale. Taking one away leaves
+  // popKey unchanged, so the card below stays still.
+  const [pop, setPop] = useState({ key: 0, count: pile.length })
+  if (pop.count !== pile.length) {
+    setPop({ key: pile.length > pop.count ? pop.key + 1 : pop.key, count: pile.length })
+  }
 
   const topCard = pile[pile.length - 1]
-
-  // Show ghost when the top foundation card is being dragged back to tableau
-  const isGhosted =
-    dragSourceInfo?.sourceType === "foundation" &&
-    dragSourceInfo.sourceIndex === index &&
-    pile.length > 0
+  const isGhosted = dragSourceInfo?.sourceType === "foundation" && dragSourceInfo.sourceIndex === index && !!topCard
+  const spot = spotId({ zone: 'foundation', index })
+  const focusable = cursorId === spot
 
   return (
-    <div ref={setNodeRef} data-pile={`foundation-${index}`} onClick={onDestination}
-      className={clsx("relative w-12 h-16.75 rounded-[5px] shrink-0", legalTarget && 'legal-drop-target')}>
+    <div ref={setNodeRef} data-pile={spot} onClick={onTapPile}
+      className={clsx("relative w-12 h-16.75 rounded-[5px] shrink-0", legalTarget && 'legal-drop-target', hinted && 'hint-glow')}>
       {isGhosted && <div className="absolute inset-0 border-2 border-dashed border-white/70 rounded-[5px] pointer-events-none" />}
       {topCard ? (
         <motion.div
-          key={popKey}
-          initial={animationsEnabled && popKey > 0 ? { scale: 0.62 } : false}
+          key={pop.key}
+          initial={animationsEnabled && pop.key > 0 ? { scale: 0.62 } : false}
           animate={{ scale: 1 }}
           transition={
-            animationsEnabled && popKey > 0
+            animationsEnabled && pop.key > 0
               ? { type: 'spring', stiffness: 520, damping: 17, mass: 0.6 }
               : { duration: 0 }
           }
@@ -99,18 +72,23 @@ export function Foundation({ index, pile, dragSourceInfo, scale, previewCard, hi
             sourceType="foundation"
             sourceIndex={index}
             scale={scale}
+            control={{ label: `${cardName(topCard)}, foundation ${index + 1}`, spot, focusable }}
+            onTap={onTap}
             layout={false}
             selected={selected}
             ghosted={isGhosted}
-            onDoubleClick={onDoubleClick}
-            isGestureSuppressed={isGestureSuppressed}
           />
         </motion.div>
       ) : (
-        <div className="w-full h-full rounded-[5px] border-2 border-dashed border-white/40 flex items-center justify-center text-[19px] text-white/40">{SUIT_SYMBOLS[index]}</div>
-      )}
-      {hinted && (
-        <div className="absolute inset-0 rounded-[5px] pointer-events-none hint-glow-card" />
+        <div
+          role="button"
+          aria-label={`Foundation ${index + 1}, empty, starts with an Ace`}
+          data-spot={spot}
+          tabIndex={focusable ? 0 : -1}
+          className="w-full h-full rounded-[5px] border-2 border-dashed border-white/65 flex items-center justify-center text-[19px] font-georgia text-white/70"
+        >
+          <span aria-hidden="true">A</span>
+        </div>
       )}
       <AnimatePresence>
         {previewCard && (

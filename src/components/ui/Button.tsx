@@ -3,50 +3,34 @@
  * Consistent button component used throughout the menu and overlays.
  *
  * Variants:
- * - `primary`  — green fill; affirmative actions (Start New Game, Confirm)
- * - `ghost`    — semi-transparent dark; secondary / cancel actions
- * - `danger`   — dark red; destructive actions (Clear Stats, Abandon Game)
+ * - `primary`  — solid; the one thing most people want here
+ * - `ghost`    — outlined; everything else
+ * - `danger`   — red; deletes something for good
  */
 
 import type { ButtonHTMLAttributes } from 'react'
+import { clsx } from 'clsx'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'ghost' | 'danger'
-  size?: 'sm' | 'md'
-}
-
-const SIZES = {
-  sm: 'px-[14px] py-[7px] text-[12px]',
-  md: 'px-[22px] py-[10px] text-[13px]',
 }
 
 const VARIANTS = {
-  primary: 'bg-white/20 hover:bg-white/28 active:bg-white/18 text-white font-semibold',
-  ghost:   'bg-black/35 hover:bg-black/52 active:bg-black/65 text-white/85',
-  danger:  'bg-red-950/60 hover:bg-red-900/70 active:bg-red-900/90 text-red-300',
+  primary: 'bg-white hover:bg-white/88 text-[#131f13] border-white',
+  ghost:   'bg-white/5 hover:bg-white/14 text-white border-white/40',
+  danger:  'bg-red-900/60 hover:bg-red-800/80 text-red-100 border-red-300/60',
 }
 
-export function Button({
-  variant = 'ghost',
-  size = 'md',
-  className = '',
-  children,
-  ...props
-}: ButtonProps) {
+export function Button({ variant = 'ghost', className, ...props }: ButtonProps) {
   return (
     <button
-      className={[
-        'rounded-md font-semibold tracking-[0.04em]',
-        'transition-colors duration-150 cursor-pointer border-0',
-        'outline-none focus-visible:ring-2 focus-visible:ring-white/65 focus-visible:ring-offset-2 focus-visible:ring-offset-black/35',
-        'disabled:opacity-40 disabled:cursor-not-allowed',
-        SIZES[size],
-        VARIANTS[variant],
-        className,
-      ].join(' ')}
+      type="button"
+      className={clsx(
+        'min-h-11 px-5 py-2 rounded-lg border text-[14px] font-semibold transition-colors duration-150 cursor-pointer',
+        'disabled:opacity-45 disabled:cursor-not-allowed',
+        VARIANTS[variant], className,
+      )}
       {...props}
-    >
-      {children}
-    </button>
+    />
   )
 }

@@ -1,89 +1,167 @@
-import {
-  DndContext,
-  DragOverlay,
-  MeasuringStrategy,
-} from "@dnd-kit/core"
+import { DndContext, DragOverlay, MeasuringStrategy } from "@dnd-kit/core"
 import { useEffect, useState } from "react"
-import { createPortal } from 'react-dom'
 import { LayoutGroup } from "framer-motion"
-import { useGameStore }    from "../store/useGameStore"
+import { Coins, Star, Timer } from 'lucide-react'
+import { clsx } from 'clsx'
+import { canUndo as canUndoNow, isInProgress, undosLeft as undosLeftNow, useGameStore } from "../store/useGameStore"
 import { useOptionsStore } from "../store/useOptionsStore"
-import { CANVAS_W_PORTRAIT, CANVAS_W_LANDSCAPE } from '../constants/canvas'
+import { useAnimationStore } from '../store/useAnimationStore'
+import { say, show } from '../store/useStatusStore'
+import { useAnimations }   from '../hooks/useAnimations'
 import { useGameScale }    from "../hooks/useGameScale"
+import { useTimer }        from "../hooks/useTimer"
+import { useAIPlayer, useAutoPlaySwitch } from '../hooks/useAIPlayer'
+import { useAutoComplete }     from '../controllers/useAutoComplete'
+import { useBoardAnalysis }    from '../controllers/useBoardAnalysis'
+import { useBoardKeyboard }    from '../controllers/useBoardKeyboard'
+import { useDeadGameDetector } from '../controllers/useDeadGameDetector'
+import { useGameController }   from '../controllers/useGameController'
+import { useHintController }   from '../controllers/useHintController'
+import { useStatsRecorder }    from '../controllers/useStatsRecorder'
+import { isLegalDestination, type Destination } from '../controllers/interactions'
+import { calculateScore, calculateVegasScore, formatVegasScore, formatTime } from "../utils/scoring"
+import { visibleWaste }    from '../utils/layout'
 import { TableauColumn }   from "./TableauColumn"
 import { Foundation }      from "./Foundation"
 import { StockPile }       from "./StockPile"
 import { WastePile }       from "./WastePile"
-import { useAnimationStore } from '../store/useAnimationStore'
 import { RecycleAnimation } from './RecycleAnimation'
 import { DragStack }       from "./DragStack"
+import { GameActions }     from './GameActions'
 import { GameCanvas }      from "./GameCanvas"
+import { StatusLine }      from './StatusLine'
 import { WinCascade }      from "./WinCascade"
+import { WinDialog }       from './WinDialog'
 import { DeadGameModal }   from "./DeadGameModal"
-import { calculateScore, calculateVegasScore, formatVegasScore, formatTime } from "../utils/scoring"
-import { useTimer }        from "../hooks/useTimer"
-import { Timer, Star, Coins } from 'lucide-react'
-import { GameActions } from './GameActions'
-import { isLegalDestination, type Destination } from '../controllers/interactions'
-import { useAnimations } from '../hooks/useAnimations'
-import { useAIPlayer }           from '../hooks/useAIPlayer'
-import { useAutoComplete }       from '../controllers/useAutoComplete'
-import { useDeadGameDetector }   from '../controllers/useDeadGameDetector'
-import { useHintController }     from '../controllers/useHintController'
-import { useStatsRecorder }      from '../controllers/useStatsRecorder'
-import { useGameController }     from '../controllers/useGameController'
-import { useBoardAnalysis }      from '../controllers/useBoardAnalysis'
+import type { PanelId }    from './menu/MenuModal'
 
+interface GameBoardProps {
+  /** A menu or dialog from outside the board is open: hold the clock and AI4ME. */
+  covered: boolean
+  onOpenMenu: (panel?: PanelId) => void
+}
+
+const KEYBOARD_HELP = 'Arrow keys move between piles and cards. Enter picks up a card and places it. ' +
+  'Escape puts it back. F sends a card to its foundation. D draws, U undoes, H gives a hint, S reads the score. ' +
+  'Question mark opens the full list.'
 
 /**
- * Root game component — layout and rendering only.
+ * Root game component — layout and wiring only.
  *
- * All drag-and-drop logic lives in {@link useGameController}.
- * All game-rule logic lives in `src/engine/`.
- * Controller hooks own their respective side-effects.
+ * Moves live in useGameController, keyboard play in useBoardKeyboard, and the
+ * rules in `src/engine/`.
  */
-export function GameBoard({ onOpenSettings, settingsOpen = false }: { onOpenSettings?: () => void; settingsOpen?: boolean }) {
-  const animationsEnabled = useAnimations()
+export function GameBoard({ covered, onOpenMenu }: GameBoardProps) {
   const {
-    foundations, tableau,
+    foundations, tableau, rules,
     newGame, won, isDealing, setDealing, dealId,
-    moveCount, undosUsed, activeHint, undo,
+    moveCount, undosUsed, activeHint, undo, seed,
   } = useGameStore()
-  const wasteLength = useGameStore((s) => s.waste.length)
-
-  const { deckLocation, drawMode, cardBackId, undoLimit, hintsEnabled, scoringMode, showAI4ME,
-    selectAndPlaceEnabled, highlightLegalTargets } = useOptionsStore()
-
-  const canUndo = useGameStore((s) => s.history.length > 0)
-    && (undoLimit === 'unlimited' || undosUsed < (undoLimit as number))
-
-  const elapsed = useTimer(!won && !isDealing, dealId)
-  const { scale, layout, isPhone }   = useGameScale()
-  const canvasW = layout === 'portrait' ? CANVAS_W_PORTRAIT : CANVAS_W_LANDSCAPE
-  const foundationCardCount = foundations.reduce((n, p) => n + p.length, 0)
-  const standardScore = calculateScore({ drawMode: drawMode as 1 | 3, timeSeconds: elapsed, moves: moveCount, undosUsed })
-  const vegasProfit   = calculateVegasScore(foundationCardCount)
+  const wasteLength = useGameStore(s => s.waste.length)
+  const canUndo = useGameStore(canUndoNow)
+  const undosLeft = useGameStore(undosLeftNow)
+  const inProgress = useGameStore(isInProgress)
+  const { deckLocation, cardBackId, hintsEnabled, showAI4ME, highlightLegalTargets } = useOptionsStore()
+  const animationsEnabled = useAnimations()
+  const view = useGameScale()
+  const { scale, layout, isPhone, gap } = view
 
   const { autoCompleting, setAutoCompleting, canAutoComplete } = useAutoComplete()
-  const {
-    sensors, collisionDetection, dragSourceInfo, dragOverInfo, selection, status,
-    isRecycling, canRecycle,
-    handleDragStart, handleDragOver, handleDragEnd, handleDragCancel, handleDoubleClick, handleStockClick, handleRecycleComplete,
-    placeSelection, clearSelection, isGestureSuppressed,
-  } = useGameController(settingsOpen)
+  const autoPlay = useAutoPlaySwitch()
+  const { isAIPlaying, setIsAIPlaying } = autoPlay
+  const controller = useGameController(covered || autoCompleting, () => setIsAIPlaying(false))
+  const { dragSourceInfo, dragOverInfo, selection, isRecycling } = controller
   const analysis = useBoardAnalysis(autoCompleting || won || isDealing || isRecycling || dragSourceInfo !== null)
-  const [deadGame, setDeadGame] = useDeadGameDetector(analysis)
-  const { handleHint, stockHinted, hintMessage } = useHintController(analysis)
-  const { isAIPlaying, setIsAIPlaying } = useAIPlayer(analysis)
-  const handleManualDoubleClick: typeof handleDoubleClick = (...args) => {
-    setIsAIPlaying(false)
-    setAutoCompleting(false)
-    if (selectAndPlaceEnabled && selection && args[2] !== 'waste' && args[3] !== undefined) {
-      placeSelection({ toType: args[2], toIndex: args[3] })
+  const { deadGame, dismissDeadGame } = useDeadGameDetector(analysis)
+  const [dismissedWin, setDismissedWin] = useState<number | null>(null)
+  const showDeadGame = deadGame && !won && !covered
+  const showWin = won && dismissedWin !== dealId && !covered
+  const paused = covered || showDeadGame || showWin
+  const { handleHint, stockHinted } = useHintController(analysis)
+  useAIPlayer(analysis, paused, autoPlay)
+
+  const elapsed = useTimer(inProgress && !isDealing && !paused)
+  useStatsRecorder()
+
+  const scored = rules.scoringMode !== 'casual'
+  const vegas = rules.scoringMode === 'vegas'
+  const profit = calculateVegasScore(foundations.reduce((n, pile) => n + pile.length, 0))
+  const score = vegas ? formatVegasScore(profit)
+    : String(calculateScore({ drawMode: rules.drawMode, timeSeconds: elapsed, moves: moveCount, undosUsed }))
+  const scoreLabel = vegas ? 'Profit' : 'Score'
+  const profitClass = vegas ? profit >= 0 ? 'text-emerald-200' : 'text-red-100' : undefined
+
+  // A drag blocks the buttons too, but too briefly to be worth dimming them for.
+  const animating = isRecycling || isDealing || autoCompleting
+  const busy = !!dragSourceInfo || animating
+
+  function handleUndo() {
+    if (busy) return
+    if (!canUndoNow(useGameStore.getState())) {
+      show(won ? 'The game is over.' : undosLeft <= 0 ? 'No undos left in this game.' : 'Nothing to undo.')
       return
     }
-    handleDoubleClick(...args)
+    controller.clearSelection()
+    setIsAIPlaying(false)
+    useAnimationStore.getState().setJustUndid(true)
+    undo()
+    requestAnimationFrame(() => useAnimationStore.getState().setJustUndid(false))
+    say('Undone.')
   }
+
+  function readStatus() {
+    const board = useGameStore.getState()
+    const home = board.foundations.reduce((n, pile) => n + pile.length, 0)
+    show([
+      scored && `${scoreLabel} ${score}, time ${formatTime(elapsed)}.`,
+      `${moveCount} ${moveCount === 1 ? 'move' : 'moves'}.`,
+      `Stock ${board.stock.length}, waste ${board.waste.length}, foundations ${home} of 52.`,
+    ].filter(Boolean).join(' '))
+  }
+
+  function deal(nextSeed?: string) {
+    controller.clearSelection()
+    newGame(nextSeed)
+  }
+
+  function hint() {
+    if (!busy && !won && hintsEnabled && !isAIPlaying) handleHint()
+  }
+
+  function toggleAI() {
+    if (busy || won) return
+    controller.clearSelection()
+    setIsAIPlaying(playing => !playing)
+  }
+
+  function toggleAutoComplete() {
+    if (isAIPlaying || (busy && !autoCompleting)) return
+    controller.clearSelection()
+    setAutoCompleting(running => !running)
+  }
+
+  const { boardRef, cursorId, onFocus, onKeyDown } = useBoardKeyboard(controller, {
+    undo: handleUndo,
+    hint,
+    draw: controller.handleStockClick,
+    status: readStatus,
+    help: () => onOpenMenu('how-to-play'),
+  }, paused)
+
+  useEffect(() => {
+    if (dealId > 0) say('New game dealt.')
+  }, [dealId])
+  useEffect(() => {
+    if (won) say(`You win, in ${moveCount} moves.`)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [won])
+
+  // Clear isDealing after the staggered deal animation (~1.1 s).
+  useEffect(() => {
+    if (!isDealing) return
+    const id = setTimeout(() => setDealing(false), animationsEnabled ? 1100 : 0)
+    return () => clearTimeout(id)
+  }, [dealId, isDealing, setDealing, animationsEnabled])
 
   function targetHighlighted(dest: Destination) {
     const source = dragSourceInfo ?? selection
@@ -91,214 +169,148 @@ export function GameBoard({ onOpenSettings, settingsOpen = false }: { onOpenSett
       (highlightLegalTargets || dragOverInfo?.toType === dest.toType && dragOverInfo.toIndex === dest.toIndex)
   }
 
-  const interactionBusy = !!dragSourceInfo || isRecycling || isDealing || autoCompleting
   const actions = (
-    <GameActions mobile={isPhone} moveCount={moveCount} mobileScore={<>
-      <span className="phone-stat-label">{scoringMode === 'vegas' ? 'Profit' : 'Score'}</span>
-      <span className={`phone-stat-value ${scoringMode === 'vegas' ? (vegasProfit >= 0 ? 'text-emerald-300' : 'text-red-300') : ''}`}>
-        {scoringMode === 'vegas' ? formatVegasScore(vegasProfit) : standardScore}
-      </span>
-      {scoringMode === 'standard' && <span className="phone-stat-time" title="Time" aria-label={`Time ${formatTime(elapsed)}`}>{formatTime(elapsed)}</span>}
-    </>} canUndo={canUndo} hintsEnabled={hintsEnabled}
-      hintDisabled={isAIPlaying || analysis.status !== 'ready'} showAI={showAI4ME}
-      analysisPending={analysis.status === 'pending'}
-      isAIPlaying={isAIPlaying} aiDisabled={won || interactionBusy}
+    <GameActions
+      iconSize={isPhone ? 20 : 11}
+      undoUnavailable={!canUndo || animating} undosLeft={undosLeft}
+      showHint={hintsEnabled} hintBusy={analysis.status === 'pending' && !isAIPlaying} hintUnavailable={isAIPlaying || won || animating}
+      showAI={showAI4ME} aiPlaying={isAIPlaying} aiThinking={isAIPlaying && analysis.status === 'pending'} aiUnavailable={won || animating}
       showAuto={canAutoComplete || autoCompleting} autoCompleting={autoCompleting}
-      interactionBusy={!!dragSourceInfo || isRecycling || isDealing}
-      onUndo={() => {
-        clearSelection()
-        setIsAIPlaying(false)
-        useAnimationStore.getState().setJustUndid(true)
-        undo()
-        requestAnimationFrame(() => useAnimationStore.getState().setJustUndid(false))
-      }}
-      onHint={handleHint}
-      onAI={() => { clearSelection(); setIsAIPlaying(v => !v) }}
-      onAuto={() => { clearSelection(); setAutoCompleting(v => !v) }}
-      onMenu={() => { clearSelection(); onOpenSettings?.() }}
+      autoUnavailable={isAIPlaying || (animating && !autoCompleting)}
+      onUndo={handleUndo} onHint={hint} onAI={toggleAI} onAuto={toggleAutoComplete}
+      onMenu={isPhone ? () => { controller.clearSelection(); onOpenMenu() } : undefined}
     />
   )
 
-  useStatsRecorder({ elapsed, vegasProfit, standardScore })
+  const fanned = visibleWaste(wasteLength, rules.drawMode)
+  const gapClass = layout === 'portrait' ? 'gap-1.5' : 'gap-[18px]'
 
-  // Clear isDealing after the staggered deal animation (~1.1 s).
-  useEffect(() => {
-    if (!isDealing) return
-    const id = setTimeout(() => setDealing(false), 1100)
-    return () => clearTimeout(id)
-  }, [dealId, isDealing, setDealing])
-
-  const [a11yStatus, setA11yStatus] = useState('New game started.')
-  const [announced, setAnnounced] = useState({ dealId, won, moveCount })
-  if (dealId !== announced.dealId || won !== announced.won || moveCount !== announced.moveCount) {
-    setAnnounced({ dealId, won, moveCount })
-    if (dealId !== announced.dealId) {
-      setA11yStatus('New game started.')
-    } else if (won && !announced.won) {
-      setA11yStatus(`You won in ${formatTime(elapsed)} with ${moveCount} moves.`)
-    } else if (moveCount !== announced.moveCount) {
-      setA11yStatus(
-        scoringMode === 'vegas'
-          ? `Move ${moveCount}. Time ${formatTime(elapsed)}. Profit ${formatVegasScore(vegasProfit)}.`
-          : `Move ${moveCount}. Time ${formatTime(elapsed)}. Score ${standardScore}.`,
-      )
-    }
-  }
-
-  // Waste sizing — shared between the placeholder div and RecycleAnimation
-  const visibleWasteCount = drawMode === 1 ? Math.min(1, wasteLength) : Math.min(3, wasteLength)
-  const wastePlaceholderWidthClass = visibleWasteCount <= 1 ? 'w-12' : visibleWasteCount === 2 ? 'w-[72px]' : 'w-[96px]'
-
-  const foundationEls = foundations.map((pile, i) => (
-    <Foundation
-      key={i}
-      index={i}
-      pile={pile}
-      dragSourceInfo={dragSourceInfo}
-      scale={scale}
-      selected={selection?.sourceType === 'foundation' && selection.sourceIndex === i}
-      legalTarget={targetHighlighted({ toType: 'foundation', toIndex: i })}
-      onDoubleClick={selectAndPlaceEnabled ? handleManualDoubleClick : undefined}
-      onDestination={selection ? () => { if (!isGestureSuppressed()) placeSelection({ toType: 'foundation', toIndex: i }) } : undefined}
-      isGestureSuppressed={isGestureSuppressed}
-      previewCard={
-        dragOverInfo?.toType === 'foundation' && dragOverInfo.toIndex === i
-          ? dragSourceInfo?.cards[0]
-          : undefined
-      }
-      hinted={
-        (activeHint?.toType === 'foundation' && activeHint.toIndex === i) ||
-        (activeHint?.fromType === 'foundation' && activeHint.fromIndex === i)
-      }
-    />
-  ))
-
-  const spacer           = <div key="spacer" className="flex-1" />
-  const stockEl          = <StockPile key="stock" isRecycling={isRecycling} canRecycle={canRecycle} onClick={() => { setIsAIPlaying(false); setAutoCompleting(false); handleStockClick() }} hinted={stockHinted} />
-  const wastePlaceholder = <div key="waste-placeholder" className={`shrink-0 h-16.75 ${wastePlaceholderWidthClass}`} />
-  const wasteEl          = <WastePile key="waste" scale={scale} isDraggingNow={dragSourceInfo !== null} onDoubleClick={handleManualDoubleClick}
-    selected={selection?.sourceType === 'waste'} isGestureSuppressed={isGestureSuppressed} />
-
-  const topRowItems =
-    deckLocation === 'left'
-      ? [stockEl, isRecycling ? wastePlaceholder : wasteEl, spacer, ...foundationEls]
-      : [...foundationEls, spacer, isRecycling ? wastePlaceholder : wasteEl, stockEl]
-
-  // Horizontal gap between the 7 column slots. Landscape uses a wider 18 px gap
-  // so the columns spread edge-to-edge across the 462-wide canvas (reclaiming
-  // side felt) while staying grid-aligned with the foundations; portrait keeps
-  // the tight 6 px gap that exactly fills the 390-wide canvas.
-  const gridGap = layout === 'portrait' ? 'gap-1.5' : 'gap-[18px]'
-  const gridGapPx = layout === 'portrait' ? 6 : 18
+  const foundationEls = foundations.map((pile, i) => {
+    const dest: Destination = { toType: 'foundation', toIndex: i }
+    return (
+      <Foundation
+        key={i}
+        index={i}
+        pile={pile}
+        dragSourceInfo={dragSourceInfo}
+        scale={scale}
+        onTap={controller.tapCard}
+        onTapPile={() => controller.tapPile(dest)}
+        cursorId={cursorId}
+        selected={selection?.sourceType === 'foundation' && selection.sourceIndex === i}
+        legalTarget={targetHighlighted(dest)}
+        previewCard={dragOverInfo?.toType === 'foundation' && dragOverInfo.toIndex === i ? dragSourceInfo?.cards[0] : undefined}
+        hinted={
+          (activeHint?.toType === 'foundation' && activeHint.toIndex === i) ||
+          (activeHint?.fromType === 'foundation' && activeHint.fromIndex === i)
+        }
+      />
+    )
+  })
+  const spacer  = <div key="spacer" className="flex-1" />
+  const stockEl = <StockPile key="stock" isRecycling={isRecycling} available={controller.stockAvailable}
+    onClick={controller.handleStockClick} hinted={stockHinted} focusable={cursorId === 'stock'} />
+  const wasteEl = isRecycling
+    ? <div key="waste-placeholder" className={clsx('shrink-0 h-16.75', fanned <= 1 ? 'w-12' : fanned === 2 ? 'w-15.5' : 'w-19')} />
+    : <WastePile key="waste" scale={scale} isDraggingNow={dragSourceInfo !== null} onTap={controller.tapCard}
+        selected={selection?.sourceType === 'waste'} focusable={cursorId === 'waste'} />
 
   return (
-    <main className="w-full h-full" aria-label="Solitaire board" onClick={event => {
-      if (event.target instanceof Element && !event.target.closest('[data-card-id], [data-pile], button, [role="dialog"]') && !isGestureSuppressed()) clearSelection()
+    <main className="w-full h-full" onClick={event => {
+      if (event.target instanceof Element && !controller.isGestureSuppressed() &&
+        !event.target.closest('[data-card-id], [data-pile], button')) controller.clearSelection()
     }}>
-      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {a11yStatus} {status}
-      </div>
+      <h1 className="sr-only">Solitaire</h1>
+      <p id="board-keys" className="sr-only">{KEYBOARD_HELP}</p>
       <LayoutGroup id="board">
       {/* DndContext is OUTSIDE GameCanvas so all dnd-kit coordinate math happens
           in screen space, not inside the CSS transform: scale() container. */}
       <DndContext
-        sensors={sensors}
-        collisionDetection={collisionDetection}
+        sensors={controller.sensors}
+        collisionDetection={controller.collisionDetection}
         accessibility={{ screenReaderInstructions: { draggable: '' }, announcements: {
           onDragStart: () => '', onDragOver: () => '', onDragEnd: () => '', onDragCancel: () => '',
         } }}
-        onDragStart={event => { setIsAIPlaying(false); setAutoCompleting(false); handleDragStart(event) }}
-        onDragOver={handleDragOver}
-        onDragEnd={handleDragEnd}
-        onDragCancel={handleDragCancel}
+        onDragStart={controller.handleDragStart}
+        onDragOver={controller.handleDragOver}
+        onDragEnd={controller.handleDragEnd}
+        onDragCancel={controller.handleDragCancel}
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       >
-        <GameCanvas>
-          <div className="w-full min-h-full p-2.25 flex flex-col gap-1.5" onClick={event => {
-            if (event.target === event.currentTarget && !isGestureSuppressed()) clearSelection()
-          }}>
-            {/* Top row: Stock / Waste / gap / Foundations (order depends on deckLocation) */}
-            <div className={`flex ${gridGap} items-start h-16.75`}>
-              {topRowItems}
+        <GameCanvas view={view}>
+          <div
+            ref={boardRef}
+            role="application"
+            aria-label="Solitaire board"
+            aria-describedby="board-keys"
+            onFocus={onFocus}
+            onKeyDown={onKeyDown}
+            className="w-full h-full p-2.25 flex flex-col gap-1.5"
+          >
+            <div className={clsx('flex items-start h-16.75 shrink-0', gapClass)}>
+              {deckLocation === 'left'
+                ? [stockEl, wasteEl, spacer, ...foundationEls]
+                : [...foundationEls, spacer, wasteEl, stockEl]}
             </div>
 
-            {/* HUD: timer · score · moves · action buttons */}
-            {!isPhone && <div className="flex items-center h-6.5" data-drop-block>
-              <div className="flex items-center gap-2.5 text-white/65 text-[11px] font-mono flex-1 min-w-0">
-                {scoringMode === 'standard' && (
-                  <><span title="Time" className="inline-flex items-center gap-1"><Timer size={11} strokeWidth={2} />{formatTime(elapsed)}</span>
-                  <span title="Score" className="inline-flex items-center gap-1"><Star size={11} fill="currentColor" strokeWidth={0} />{standardScore}</span></>
-                )}
-                {scoringMode === 'vegas' && (
-                  <span title="Vegas profit" className={`inline-flex items-center gap-1 ${vegasProfit >= 0 ? 'text-emerald-400/80' : 'text-red-400/80'}`}>
-                    <Coins size={12} strokeWidth={1.75} className="text-yellow-400" />{formatVegasScore(vegasProfit)}
-                  </span>
-                )}
-                <span title="Moves">Moves: {moveCount}</span>
+            {!isPhone && <>
+              <div className="flex items-center h-6.5 shrink-0" data-drop-block>
+                <dl className="hud">
+                  {scored && <>
+                    <div><dt><Timer size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Time</span></dt><dd>{formatTime(elapsed)}</dd></div>
+                    <div className={profitClass}>
+                      <dt>{vegas ? <Coins size={12} strokeWidth={1.75} aria-hidden="true" /> : <Star size={11} fill="currentColor" strokeWidth={0} aria-hidden="true" />}<span className="sr-only">{scoreLabel}</span></dt>
+                      <dd>{score}</dd>
+                    </div>
+                  </>}
+                  <div><dt>Moves</dt><dd>{moveCount}</dd></div>
+                </dl>
+                {actions}
               </div>
-              {actions}
-            </div>}
+              <StatusLine className="text-white text-[10px] leading-3.5 h-3.5 shrink-0 truncate" />
+            </>}
 
-            <div className="text-white/80 text-[10px] h-3.5 truncate" role="status" aria-live="polite" data-drop-block>
-              {analysis.status === 'error' || analysis.status === 'pending' ? '' : hintMessage}
-            </div>
-
-            <DeadGameModal
-              open={deadGame && !won}
-              onClose={() => setDeadGame(false)}
-              onNewGame={() => newGame()}
-              onOpenSettings={onOpenSettings}
-            />
-
-            {/* Tableau */}
-            <div className={`flex ${gridGap} items-start`}>
-              {tableau.map((pile, i) => (
-                <TableauColumn
-                  key={i}
-                  colIndex={i}
-                  pile={pile}
-                  dragSourceInfo={dragSourceInfo}
-                  scale={scale}
-                  layout={layout}
-                  isPhone={isPhone}
-                  onDoubleClick={handleManualDoubleClick}
-                  selectedCardIndex={selection?.sourceType === 'tableau' && selection.sourceIndex === i ? selection.cardIndex : undefined}
-                  legalTarget={targetHighlighted({ toType: 'tableau', toIndex: i })}
-                  onDestination={selection ? () => { if (!isGestureSuppressed()) placeSelection({ toType: 'tableau', toIndex: i }) } : undefined}
-                  isGestureSuppressed={isGestureSuppressed}
-                  previewCards={
-                    dragOverInfo?.toType === 'tableau' && dragOverInfo.toIndex === i
-                      ? dragSourceInfo?.cards
-                      : undefined
-                  }
-                  hintSourceCardIndex={
-                    activeHint?.fromType === 'tableau' && activeHint.fromIndex === i
-                      ? activeHint.cardIndex
-                      : undefined
-                  }
-                  hintTargetHighlight={activeHint?.toType === 'tableau' && activeHint.toIndex === i}
-                />
-              ))}
+            <div className={clsx('flex items-start', gapClass)}>
+              {tableau.map((pile, i) => {
+                const dest: Destination = { toType: 'tableau', toIndex: i }
+                return (
+                  <TableauColumn
+                    key={i}
+                    colIndex={i}
+                    pile={pile}
+                    dragSourceInfo={dragSourceInfo}
+                    scale={scale}
+                    availableH={view.tableauH}
+                    onTap={controller.tapCard}
+                    onTapPile={() => controller.tapPile(dest)}
+                    cursorId={cursorId}
+                    selectedCardIndex={selection?.sourceType === 'tableau' && selection.sourceIndex === i ? selection.cardIndex : undefined}
+                    legalTarget={targetHighlighted(dest)}
+                    previewCards={dragOverInfo?.toType === 'tableau' && dragOverInfo.toIndex === i ? dragSourceInfo?.cards : undefined}
+                    hintSourceCardIndex={activeHint?.fromType === 'tableau' && activeHint.fromIndex === i ? activeHint.cardIndex : undefined}
+                    hintTarget={activeHint?.toType === 'tableau' && activeHint.toIndex === i}
+                  />
+                )
+              })}
             </div>
           </div>
 
-          {/* WinCascade must be inside GameCanvas to share the CSS scale transform. */}
-          <WinCascade active={won} foundations={foundations} onNewGame={() => newGame()} onOpenSettings={onOpenSettings} />
+          <WinCascade active={won && dismissedWin !== dealId} foundations={foundations} canvasW={view.canvasW} canvasH={view.canvasH} />
 
-          {/* RecycleAnimation overlays the top row while waste cards fly back to stock. */}
+          {/* Overlays the top row while waste cards fly back to stock. */}
           {isRecycling && (
             <RecycleAnimation
-              visibleWasteCount={visibleWasteCount}
-              deckLocation={deckLocation as 'left' | 'right'}
+              visibleWasteCount={fanned}
+              deckLocation={deckLocation}
               cardBackId={cardBackId}
-              canvasW={canvasW}
-              gap={gridGapPx}
-              onComplete={handleRecycleComplete}
+              canvasW={view.canvasW}
+              gap={gap}
+              onComplete={controller.handleRecycleComplete}
             />
           )}
         </GameCanvas>
 
-        {/* DragOverlay is portalled to document.body (screen space). */}
+        {/* DragOverlay sits outside the canvas (screen space). */}
         <DragOverlay dropAnimation={animationsEnabled ? {
           duration: 140,
           easing: 'ease-out',
@@ -312,7 +324,35 @@ export function GameBoard({ onOpenSettings, settingsOpen = false }: { onOpenSett
         </DragOverlay>
       </DndContext>
       </LayoutGroup>
-      {isPhone && createPortal(actions, document.body)}
+
+      {isPhone && (
+        <div className={clsx('phone-panel', layout === 'portrait' ? 'phone-bar' : 'phone-rail')} data-drop-block>
+          <StatusLine className="phone-status" />
+          <dl className="phone-stats">
+            {scored && <>
+              <div className={profitClass}><dt>{scoreLabel}</dt><dd>{score}</dd></div>
+              <div><dt>Time</dt><dd>{formatTime(elapsed)}</dd></div>
+            </>}
+            <div><dt>Moves</dt><dd>{moveCount}</dd></div>
+          </dl>
+          {actions}
+        </div>
+      )}
+
+      <DeadGameModal
+        open={showDeadGame}
+        canUndo={canUndo}
+        onClose={dismissDeadGame}
+        onUndo={() => { dismissDeadGame(); handleUndo() }}
+        onRestart={() => deal(seed || undefined)}
+        onNewGame={() => deal()}
+      />
+      <WinDialog
+        open={showWin}
+        onClose={() => setDismissedWin(dealId)}
+        onNewGame={() => deal()}
+        onRestart={() => deal(seed || undefined)}
+      />
     </main>
   )
 }

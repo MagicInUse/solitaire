@@ -7,20 +7,12 @@
   --color-felt-bg: #1a6b3a;
   --color-felt-weave-light: rgba(255, 255, 255, 0.025);
   --color-felt-weave-dark: rgba(0, 0, 0, 0.035);
-  --color-active-rgb: 61 168 94;       /* #3da85e */
-  --color-active-text-rgb: 110 224 138; /* #6ee08a */
   --color-card-face-bg: #ffffff;
   --color-card-red: #c0392b;
   --color-card-black: #1a1a1a;
   --color-card-border-shadow: rgba(0, 0, 0, 0.30);
   --color-card-border: rgba(0, 0, 0, 0.30);
-}
-
-/* Button colors */
-:root {
-  --color-btn-primary-base: #3da85e;
-  --color-btn-primary-hover: #46c06c;
-  --color-btn-primary-active: #329e54;
+  --color-panel: #131f13;
 }
 
 /* Dark & Cosmic themes — space/atmospheric (raisin black) with CSS variable overrides */
@@ -30,15 +22,12 @@
   --color-felt-bg: #0b1019;
   --color-felt-weave-light: rgba(255, 255, 255, 0.04);
   --color-felt-weave-dark: rgba(0, 0, 0, 0.12);
-  --color-active-rgb: 200 202 216;      /* #c8cad8 */
-  --color-active-text-rgb: 224 224 236; /* #e0e0ec */
   --color-card-face-bg: #222832;
-  --color-card-red: #bdd6ff;
-  --color-card-black: #dcc6ff;
-  --color-btn-primary-base: #c8cad8;
-  --color-btn-primary-hover: #d8dae6;
-  --color-btn-primary-active: #b8bacc;
+  /* Warm against cool: red and black suits have to be told apart at a glance. */
+  --color-card-red: #ff9c8a;
+  --color-card-black: #d5e3ff;
   --color-card-border: #8e99ad;
+  --color-panel: #151c28;
 }
 
 @layer base {
@@ -93,9 +82,20 @@
     background-size: 8px 8px;
   }
 
+  /* Fixed, so main.tsx can nudge its transform without moving what is inside. */
+  #root { position: fixed; inset: 0; }
+  .noscript { padding: 2rem; color: #fff; }
+
+  /* Double-tapping must not zoom, but pinching still does. */
+  body { touch-action: manipulation; }
   /* Prevent touch scroll from hijacking card drags */
-  [data-draggable] {
-    touch-action: none;
+  [data-draggable] { touch-action: none; }
+
+  /* Dark inside light, so the ring shows on cards, felt and panels alike. */
+  :focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px #000;
   }
 }
 
@@ -263,32 +263,6 @@
   [data-theme="cosmic"] .card-outline-themed {
     box-shadow: none;
   }
-
-  /* Active/accent color utilities with opacity support */
-  .bg-active-10 { background-color: rgb(var(--color-active-rgb) / 0.1); }
-  .bg-active-12 { background-color: rgb(var(--color-active-rgb) / 0.12); }
-  .bg-active-15 { background-color: rgb(var(--color-active-rgb) / 0.15); }
-  .border-active-45 { border-color: rgb(var(--color-active-rgb) / 0.45); }
-  .border-active-55 { border-color: rgb(var(--color-active-rgb) / 0.55); }
-  .text-active { color: rgb(var(--color-active-text-rgb) / 1); }
-
-  /* Primary button with theme support */
-  .btn-primary-themed {
-    background-color: var(--color-btn-primary-base);
-    transition-property: background-color;
-    transition-duration: 150ms;
-  }
-  .btn-primary-themed:hover {
-    background-color: var(--color-btn-primary-hover);
-  }
-  .btn-primary-themed:active {
-    background-color: var(--color-btn-primary-active);
-  }
-
-  /* Switch toggle checked state */
-  .switch-checked {
-    background-color: rgb(var(--color-active-rgb) / 1);
-  }
 }
 
 /* MenuButton — offset from the safe area so it clears the home indicator and
@@ -300,7 +274,7 @@
 }
 
 /* UpdateBanner — needs safe-area-aware top positioning */
-.update-banner-top { top: calc(env(safe-area-inset-top, 0px) + 16px); }
+.update-banner { top: calc(env(safe-area-inset-top, 0px) + 16px); }
 
 /* ─── Card back designs ──────────────────────────────────────────────────── */
 /* Outer background, inner inset background, and inner inset border colour
@@ -337,17 +311,20 @@
 /* Font stack for card rank/suit labels */
 .font-georgia { font-family: Georgia, serif; }
 
-.card-selected {
-  outline: 3px solid #101820;
-  outline-offset: -3px;
-  box-shadow: 0 0 0 2px #ffe36e;
-}
+.card-selected { box-shadow: 0 0 0 2px #06263a, 0 0 0 5px #6fd0ff; }
 [data-returning="true"] { visibility: hidden; }
 .legal-drop-target {
-  outline: 3px solid #ffffff;
+  outline: 3px dashed #ffffff;
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px #101820;
+  box-shadow: 0 0 0 6px #101820;
 }
+/* Cards are packed tightly, so the ring lies on the card itself. */
+[data-spot]:focus-visible {
+  outline: 3px solid #000;
+  outline-offset: -3px;
+  box-shadow: 0 0 0 3px #fff;
+}
+.card-selected:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #06263a, 0 0 0 8px #6fd0ff; }
 .card-readable {
   --color-card-face-bg: #fff;
   --color-card-red: #a01818;
@@ -355,104 +332,289 @@
   --color-card-border: #111;
 }
 .card-readable .font-georgia { font-size: 13px; }
-.phone-actions {
-  position: fixed;
-  bottom: env(safe-area-inset-bottom, 0px);
-  left: env(safe-area-inset-left, 0px);
-  right: env(safe-area-inset-right, 0px);
-  height: 64px;
-  z-index: 20;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  background: #131f13;
-}
-.phone-actions button { min-height: 44px; min-width: 44px; padding: 6px 8px; font-size: 12px; }
-.phone-actions .game-action { width: 44px; padding: 0; }
-.game-action-buttons { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.phone-stat {
+
+/* ─── Score and controls ─────────────────────────────────────────────────── */
+.hud {
+  flex: 1;
   min-width: 0;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: #fff;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  line-height: 12px;
 }
-.phone-stat-label { display: block; font-size: 10px; color: #c3ccdc; }
-.phone-stat-value { display: block; font-size: 11px; overflow-wrap: anywhere; }
-.phone-stat-time { display: block; font-size: 10px; color: #c3ccdc; }
+.hud > div { display: inline-flex; align-items: center; gap: 4px; }
+.game-action-buttons { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .game-action {
-  height: 22px;
+  height: 24px;
   padding: 0 7px;
-  border-radius: 3px;
+  border-radius: 4px;
   font-size: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  background: #ffffff1a;
+  background: #0000004d;
   color: #fff;
   cursor: pointer;
 }
-.game-action:hover { background: #ffffff33; }
-.game-action[aria-pressed="true"] { background: #495c4a; }
-.game-action:disabled { opacity: 0.35; cursor: default; }
-.game-action:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.game-action:hover { background: #00000080; }
+.game-action[aria-pressed="true"] { background: #fff; color: #131f13; }
+.game-action[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
-[data-theme="dark"] .modal-backdrop,
-[data-theme="cosmic"] .modal-backdrop { backdrop-filter: none; }
-[data-theme="dark"] .modal-surface,
-[data-theme="cosmic"] .modal-surface {
-  background: #151c28;
-  border-color: #6f7b91;
-  box-shadow: 0 8px 20px #0006;
+/* The bar and rail sizes match PHONE_* in useGameScale. */
+.board-area {
+  position: absolute;
+  top: env(safe-area-inset-top, 0px);
+  right: env(safe-area-inset-right, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+  left: env(safe-area-inset-left, 0px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-[data-theme="dark"] .phone-actions,
-[data-theme="cosmic"] .phone-actions { background: #151c28; }
-[data-theme="dark"] [role="dialog"] :is(.text-white\/30, .text-white\/35, .text-white\/40, .text-white\/50, .text-white\/60),
-[data-theme="cosmic"] [role="dialog"] :is(.text-white\/30, .text-white\/35, .text-white\/40, .text-white\/50, .text-white\/60) {
-  color: #c3ccdc;
+.board-area.beside-bar { bottom: calc(env(safe-area-inset-bottom, 0px) + 104px); }
+.board-area.beside-rail { right: calc(env(safe-area-inset-right, 0px) + 152px); }
+
+.phone-panel {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  color: #fff;
+  background: var(--color-panel);
+}
+.phone-status { font-size: 13px; line-height: 17px; }
+.phone-stats {
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.phone-stats > div { display: flex; gap: 5px; }
+.phone-stats dt { opacity: 0.85; }
+.phone-stats dd { font-weight: 600; }
+.phone-panel .game-action {
+  flex: 1 1 0;
+  min-width: 44px;
+  height: 48px;
+  padding: 0 2px;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  background: #ffffff1a;
+}
+.phone-panel .game-action[aria-pressed="true"] { background: #fff; }
+
+/* Held upright: messages above, then score beside the buttons. */
+.phone-bar {
+  inset: auto 0 0;
+  height: calc(104px + env(safe-area-inset-bottom, 0px));
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 0 8px;
+  padding: 0 8px env(safe-area-inset-bottom, 0px);
+}
+.phone-bar .phone-status { flex: 0 0 100%; height: 40px; padding-top: 4px; overflow: hidden; }
+.phone-bar .phone-stats { flex: 0 0 82px; height: 64px; display: flex; flex-direction: column; justify-content: center; }
+.phone-bar .game-action-buttons { flex: 1; height: 64px; }
+
+/* Held sideways: everything in a rail, so the board keeps its full height. */
+.phone-rail {
+  inset: 0 0 0 auto;
+  width: calc(152px + env(safe-area-inset-right, 0px));
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  padding-right: calc(8px + env(safe-area-inset-right, 0px));
+  overflow-y: auto;
+}
+.phone-rail .phone-status { order: 3; }
+.phone-rail .game-action-buttons { display: grid; grid-template-columns: 1fr 1fr; }
+
+/* ─── Dialogs and menu ───────────────────────────────────────────────────── */
+.modal {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+.modal-surface { background: var(--color-panel); border-color: #ffffff40; }
+.icon-button {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: #fff;
+  cursor: pointer;
+}
+.icon-button:hover { background: #ffffff1f; }
+
+.menu-layout {
+  display: flex;
+  /* One height for every panel, so switching tabs never moves the dialog. */
+  height: min(540px, calc(100dvh - 90px));
+}
+.menu-tabs {
+  width: 136px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-right: 1px solid #ffffff1f;
+}
+.menu-tab {
+  min-height: 40px;
+  flex-shrink: 0;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  color: #ffffffd9;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-tab:hover { background: #ffffff14; }
+.menu-tab[aria-selected="true"] { background: #ffffff2e; color: #fff; font-weight: 600; }
+.menu-panel { flex: 1; min-width: 0; padding: 20px; overflow-y: auto; }
+.menu-tab:focus-visible, .menu-panel:focus-visible { outline-offset: -3px; box-shadow: none; }
+
+@media (max-width: 480px) {
+  .menu-layout { flex-direction: column; }
+  .menu-tabs {
+    width: auto;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid #ffffff1f;
+  }
+  .menu-tab { min-height: 48px; padding: 4px 2px; flex-direction: column; justify-content: center; gap: 3px; font-size: 12px; text-align: center; }
+  .menu-panel { padding: 16px; }
 }
 
-/* Hint highlight glow — pulsing platinum halo overlaid on hinted cards / columns */
+.menu-heading { color: #fff; font-size: 14px; font-weight: 600; text-align: left; }
+legend.menu-heading { padding-bottom: 8px; }
+.menu-note { color: #ffffffd1; font-size: 13px; line-height: 1.45; }
+.menu-callout { padding: 10px 12px; border-radius: 8px; border: 1px solid #ffd54a99; color: #ffe9a8; font-size: 13px; line-height: 1.45; }
+
+.menu-prose { color: #ffffffe0; font-size: 14px; line-height: 1.5; }
+.menu-prose h3 { color: #fff; font-size: 15px; font-weight: 600; margin: 18px 0 4px; }
+.menu-prose h3:first-child { margin-top: 0; }
+.menu-prose ul { list-style: disc; padding-left: 18px; }
+.menu-prose li + li { margin-top: 4px; }
+.menu-prose table { width: 100%; margin-top: 6px; border-collapse: collapse; }
+.menu-prose :is(th, td) { padding: 5px 8px 5px 0; text-align: left; vertical-align: top; border-top: 1px solid #ffffff1f; }
+.menu-prose tbody th { white-space: nowrap; font-weight: 600; color: #fff; }
+
+.choices { display: flex; gap: 8px; }
+.choices-list { flex-direction: column; }
+.choices-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.choice {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 10px;
+  border: 1px solid #ffffff73;
+  color: #fff;
+  cursor: pointer;
+}
+.choices-list > .choice { flex: none; }
+.choices-row > .choice, .choices-grid > .choice { align-items: center; text-align: center; padding-inline: 6px; }
+.choice:hover { background: #ffffff14; }
+.choice:has(:checked) { background: #ffffff2e; border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+.choice:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+.choice-label { font-size: 13px; font-weight: 600; }
+
+.switch {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.switch-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  border: 2px solid #ffffffb3;
+  transition: background-color 150ms;
+}
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffffd9;
+  transition: transform 150ms;
+}
+.switch[aria-checked="true"] .switch-track { background: #fff; border-color: #fff; }
+.switch[aria-checked="true"] .switch-track::after { background: var(--color-panel); transform: translateX(18px); }
+
+.stat-tile {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+  padding: 10px 6px;
+  border-radius: 10px;
+  background: #ffffff14;
+  text-align: center;
+}
+.stat-tile dt { color: #ffffffd1; font-size: 12px; }
+.stat-tile dd { color: #fff; font-size: 20px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.stats-table { width: 100%; border-collapse: collapse; color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
+.stats-table caption { padding-bottom: 6px; }
+.stats-table :is(th, td) { padding: 7px 8px; text-align: right; border-top: 1px solid #ffffff1f; }
+.stats-table :is(th, td):first-child { text-align: left; }
+.stats-table th { color: #ffffffd1; font-size: 12px; font-weight: 600; }
+
+/* The player's own contrast or color settings come first. */
+@media (forced-colors: active) {
+  .card-face-bg, .choice, .switch-track, .game-action, .menu-tab { border: 1px solid; }
+  .choice:has(:checked), .menu-tab[aria-selected="true"], .switch[aria-checked="true"] .switch-track { outline: 2px solid Highlight; }
+  .card-selected, .hint-glow { outline: 3px solid Highlight; }
+}
+
+/* Hint: a gold ring around the card to move and the pile it goes to. */
 @keyframes hint-pulse {
-  0%, 100% {
-    box-shadow:
-      0 0 0 1px rgba(220,220,230,0.75),
-      0 0 10px 4px rgba(220,220,230,0.55),
-      0 0 24px 10px rgba(220,220,230,0.22);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1px rgba(220,220,230,0.20),
-      0 0 5px 1px rgba(220,220,230,0.15),
-      0 0 12px 4px rgba(220,220,230,0.07);
-  }
+  0%, 100% { box-shadow: 0 0 0 1px #3a2a00, 0 0 0 4px #ffd54a, 0 0 16px 8px rgb(255 213 74 / 0.65); }
+  50%      { box-shadow: 0 0 0 1px #3a2a00, 0 0 0 4px #ffd54a, 0 0 8px 3px rgb(255 213 74 / 0.25); }
 }
-@keyframes hint-pulse-col {
-  0%, 100% {
-    box-shadow:
-      0 0 0 1px rgba(220,220,230,0.50),
-      0 0 12px 5px rgba(220,220,230,0.40),
-      0 0 28px 12px rgba(220,220,230,0.16);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1px rgba(220,220,230,0.14),
-      0 0 7px 2px rgba(220,220,230,0.12),
-      0 0 16px 5px rgba(220,220,230,0.05);
-  }
+.hint-glow {
+  box-shadow: 0 0 0 1px #3a2a00, 0 0 0 4px #ffd54a;
+  animation: hint-pulse 1.2s ease-in-out infinite;
 }
-.hint-glow-card { animation: hint-pulse     1.2s ease-in-out infinite; }
-.hint-glow-col  { animation: hint-pulse-col 1.2s ease-in-out infinite; }
 
-/* Respect the OS "reduce motion" setting: neutralise the looping hint pulse
-   (it becomes a steady halo) and strip incidental CSS transitions. Component
-   motion is additionally gated in JS via useAnimations(). */
+/* Respect the OS "reduce motion" setting: the hint ring stays but holds still,
+   and incidental CSS transitions go. Component motion is additionally gated in
+   JS via useAnimations(). */
 @media (prefers-reduced-motion: reduce) {
-  .hint-glow-card { animation: hint-pulse     1.2s ease-in-out 1 forwards; }
-  .hint-glow-col  { animation: hint-pulse-col 1.2s ease-in-out 1 forwards; }
+  .hint-glow { animation: none; }
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
