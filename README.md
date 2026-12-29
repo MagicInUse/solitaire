@@ -204,4 +204,4 @@ The VeriQuery logo is © VeriQuery.com and is used with permission. While this p
 
 ## License
 
-MIT
+[MIT](LICENSE) © 2026 Jacob Norr (MagicInUse). The VeriQuery logo is not covered; see Attribution above.
