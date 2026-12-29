@@ -17,6 +17,8 @@ export function cardCode(card: Pick<Card, 'suit' | 'rank'>): number {
   return SUITS.indexOf(card.suit) * 13 + card.rank
 }
 
+/** The face behind a code; only call it for a card the player has seen. */
+export const cardOf = (code: number) => CARDS[code - 1]
 export const rankOf = (code: number) => code === 0 ? 0 : (code - 1) % 13 + 1
 export const suitOf = (code: number) => Math.floor((code - 1) / 13)
 export const isRed = (code: number) => code <= 26

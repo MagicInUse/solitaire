@@ -3,7 +3,7 @@
  * Lifetime statistics and leaderboard data, persisted across sessions.
  */
 
-/** A single completed-game record stored in the leaderboard. */
+/** One won game in the recent-best lists. */
 export interface LeaderboardEntry {
   /** Unique ID: `${Date.now()}-${random}` */
   id: string
@@ -25,9 +25,9 @@ export interface GameStats {
   bestStreak: number
   /** Fastest win time in seconds; null until first win. */
   bestTimeSeconds: number | null
-  /** Highest score ever; null until first win. */
+  /** Highest standard-mode score ever; null until first win. */
   bestScore: number | null
-  /** Sorted by score desc; capped at 100 entries. */
+  /** The best recent games of each ranked mode. */
   leaderboard: LeaderboardEntry[]
 }
 

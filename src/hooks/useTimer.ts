@@ -1,72 +1,54 @@
-import { useState, useEffect, useRef } from 'react'
+import { useEffect, useState } from 'react'
+import { useGameStore } from '../store/useGameStore'
+
+const SAVE_EVERY_SECONDS = 5
 
 /**
- * Tracks elapsed seconds since `active` became true.
- * - Pauses when the browser tab is hidden.
- * - Resets to 0 whenever `resetKey` changes.
+ * This game's play time in whole seconds.
  *
- * @param active  Whether the timer should be running (false = paused).
- * @param resetKey  Increment this to restart the timer from 0 (e.g. on new game).
- * @returns Elapsed seconds (integer).
+ * Runs only while `active` and the tab is visible, picks up where the saved
+ * game left off, and saves itself every few seconds and whenever it stops.
  */
-export function useTimer(active: boolean, resetKey: number): number {
-  const [elapsed, setElapsed] = useState(0)
-  const [prevResetKey, setPrevResetKey] = useState(resetKey)
-  if (resetKey !== prevResetKey) {
-    setPrevResetKey(resetKey)
-    setElapsed(0)
-  }
-  // Wall-clock timestamp when the current run started (null = paused)
-  const startRef = useRef<number | null>(null)
-  // Seconds accumulated from previous runs (before the latest pause/resume)
-  const accRef = useRef(0)
+export function useTimer(active: boolean): number {
+  const dealId = useGameStore(s => s.dealId)
+  const savedSeconds = useGameStore(s => s.elapsedSeconds)
+  const [clock, setClock] = useState(() => ({ dealId, seconds: useGameStore.getState().elapsedSeconds }))
+  if (clock.dealId !== dealId) setClock({ dealId, seconds: 0 })
 
-  // Hard reset on new game
   useEffect(() => {
-    accRef.current = 0
-    startRef.current = active ? Date.now() : null
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetKey])
-
-  // Start / pause on active changes (and after reset)
-  useEffect(() => {
-    if (!active) {
-      // Freeze: bank the time accumulated so far
-      if (startRef.current !== null) {
-        accRef.current += Math.floor((Date.now() - startRef.current) / 1000)
-        startRef.current = null
-      }
-      return
+    if (!active) return
+    let base = useGameStore.getState().elapsedSeconds
+    let since: number | null = null
+    let saved = base
+    const read = () => base + (since === null ? 0 : Math.floor((Date.now() - since) / 1000))
+    const save = (seconds: number) => {
+      if (seconds === saved || useGameStore.getState().dealId !== dealId) return
+      saved = seconds
+      useGameStore.getState().setElapsed(seconds)
     }
-
-    // Resume
-    if (startRef.current === null) startRef.current = Date.now()
-
-    const id = setInterval(() => {
-      if (startRef.current === null) return
-      setElapsed(accRef.current + Math.floor((Date.now() - startRef.current) / 1000))
-    }, 1000)
-
-    return () => clearInterval(id)
-     
-  }, [active, resetKey])
-
-  // Pause on tab visibility change
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) {
-        if (startRef.current !== null) {
-          accRef.current += Math.floor((Date.now() - startRef.current) / 1000)
-          startRef.current = null
-        }
-      } else if (active) {
-        // Resume only if timer was running
-        startRef.current = Date.now()
-      }
+    const stop = () => {
+      if (since === null) return
+      base = read()
+      since = null
+      save(base)
     }
+    const start = () => { if (since === null && !document.hidden) since = Date.now() }
+    const onVisibility = () => { if (document.hidden) stop(); else start() }
+    const tick = setInterval(() => {
+      const seconds = read()
+      setClock(current => current.dealId === dealId && current.seconds !== seconds ? { dealId, seconds } : current)
+      if (seconds - saved >= SAVE_EVERY_SECONDS) save(seconds)
+    }, 250)
+    start()
     document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [active])
+    window.addEventListener('pagehide', stop)
+    return () => {
+      stop()
+      clearInterval(tick)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', stop)
+    }
+  }, [active, dealId])
 
-  return elapsed
+  return Math.max(savedSeconds, clock.dealId === dealId ? clock.seconds : 0)
 }

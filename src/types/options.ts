@@ -11,9 +11,9 @@ export type DeckLocation = 'left' | 'right'
 
 /**
  * Scoring/tracking mode for the current game.
- * - `standard` — formula-based score, timer shown, recorded to leaderboard
- * - `vegas`     — $-52 entry + $5 per foundation card; leaderboard shows profit
- * - `casual`    — no timer, no score, win/loss streaks still tracked but no leaderboard entry
+ * - `standard` — formula-based score, timer shown, ranked by score
+ * - `vegas`     — $-52 entry + $5 per foundation card; ranked by time, since every win pays the same
+ * - `casual`    — no timer, no score; wins, losses and streaks count, but no best score or ranking
  */
 export type ScoringMode = 'standard' | 'vegas' | 'casual'
 
@@ -30,6 +30,16 @@ export type InteractionMode = 'single-tap' | 'double-tap'
 /** Visual theme for the UI and felt. */
 export type ColorScheme = 'standard' | 'dark' | 'cosmic'
 
+/**
+ * The settings that decide how one game plays and scores. A game keeps the
+ * rules it was dealt with; changing them in the menu affects the next deal.
+ */
+export type GameRules = Pick<GameOptions, 'drawMode' | 'stockRecycles' | 'undoLimit' | 'scoringMode'>
+
+export function rulesFrom({ drawMode, stockRecycles, undoLimit, scoringMode }: GameRules): GameRules {
+  return { drawMode, stockRecycles, undoLimit, scoringMode }
+}
+
 /** All configurable game settings. */
 export interface GameOptions {
   drawMode: DrawMode
@@ -37,8 +47,6 @@ export interface GameOptions {
   /** ID of the active card back from {@link CARD_BACKS}. */
   cardBackId: string
   animationsEnabled: boolean
-  /** SFX toggle — always false until sound assets are implemented. */
-  sfxEnabled: boolean
   /** Max times the waste pile can be recycled back to stock per game. */
   stockRecycles: number | 'unlimited'
   /** Max times the player can undo per game. 0 = disabled, 'unlimited' = no cap. */
@@ -65,7 +73,6 @@ export const DEFAULT_OPTIONS: GameOptions = {
   deckLocation: 'left',
   cardBackId: 'veriquery',
   animationsEnabled: true,
-  sfxEnabled: false,
   stockRecycles: 'unlimited',
   undoLimit: 'unlimited',
   hintsEnabled: true,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useGameStore } from '../store/useGameStore'
-import { useOptionsStore } from '../store/useOptionsStore'
+import { recyclesLeft, useGameStore } from '../store/useGameStore'
+import { recallGame } from '../engine/replay'
 import { observeBoard, visibleBoard, analysisKey, type AnalysisInput, type AnalysisResult } from '../engine/analysis'
 import { AnalysisClient } from '../services/analysisClient'
 import type { Board } from '../engine/gameActions'
@@ -27,11 +27,8 @@ export function useBoardAnalysis(paused: boolean): BoardAnalysis {
   const foundations = useGameStore(s => s.foundations)
   const tableau = useGameStore(s => s.tableau)
   const dealId = useGameStore(s => s.dealId)
-  const recycleCount = useGameStore(s => s.recycleCount)
-  const drawMode = useOptionsStore(s => s.drawMode)
-  const stockRecycles = useOptionsStore(s => s.stockRecycles)
-  const recyclesRemaining = stockRecycles === 'unlimited'
-    ? Infinity : Math.max(0, stockRecycles - recycleCount)
+  const drawMode = useGameStore(s => s.rules.drawMode)
+  const recyclesRemaining = useGameStore(recyclesLeft)
   const clientRef = useRef<AnalysisClient | null>(null)
   const memory = useRef({ dealId: -1, cards: new Map<string, number>() })
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
@@ -44,11 +41,14 @@ export function useBoardAnalysis(paused: boolean): BoardAnalysis {
 
   useEffect(() => {
     const client = clientRef.current!
+    const source = { stock, waste, foundations, tableau }
     if (memory.current.dealId !== dealId) {
       memory.current = { dealId, cards: new Map() }
       client.clear()
+      // After a reload, remember the cards this player has already turned over.
+      const { seed, moveLog } = useGameStore.getState()
+      for (const board of recallGame(seed, moveLog, source)?.boards ?? []) observeBoard(board, memory.current.cards)
     }
-    const source = { stock, waste, foundations, tableau }
     observeBoard(source, memory.current.cards)
     if (paused) return
     const input = { board: visibleBoard(source, memory.current.cards), drawMode, recyclesRemaining }

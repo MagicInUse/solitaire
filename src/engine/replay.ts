@@ -25,46 +25,75 @@ function boardFromDeal(seed: string): Board {
   return { stock, waste, foundations, tableau }
 }
 
+/** One point the player can undo back to. */
+export interface HistoryPoint extends Board {
+  moveCount: number
+  recycleCount: number
+}
+
+export interface ReplayedGame extends HistoryPoint {
+  history: HistoryPoint[]
+  /** Every board along the way, including ones later undone. */
+  boards: Board[]
+}
+
 /**
- * Reconstructs the final board produced by dealing `seed` and applying
- * `actions` in order.
+ * Reconstructs a game by dealing `seed` and applying `actions` in order.
  *
  * Undo is modelled exactly as the live store does it: draw / recycle / move
  * push a pre-action snapshot, `flip` does not (it is folded into the move it
  * follows), and `undo` pops the most recent snapshot.  This mirrors the store,
  * where `flipTableauTop` runs in a separate `set()` without recording history.
- *
- * @param seed - The deal seed.
- * @param actions - The recorded move log.
- * @returns The reconstructed board after the final action.
  */
-export function replay(seed: string, actions: LoggedAction[]): Board {
-  let board = boardFromDeal(seed)
-  const history: Board[] = []
+export function replayGame(seed: string, actions: LoggedAction[]): ReplayedGame {
+  let point: HistoryPoint = { ...boardFromDeal(seed), moveCount: 0, recycleCount: 0 }
+  const history: HistoryPoint[] = []
+  const boards: Board[] = [point]
 
   for (const action of actions) {
+    if (action.type !== 'flip' && action.type !== 'undo') history.push(point)
     switch (action.type) {
       case 'draw':
-        history.push(board)
-        board = applyDraw(board, action.drawMode)
+        point = { ...point, ...applyDraw(point, action.drawMode) }
         break
       case 'recycle':
-        history.push(board)
-        board = applyRecycle(board)
+        point = { ...point, ...applyRecycle(point), recycleCount: point.recycleCount + 1 }
         break
       case 'move':
-        history.push(board)
-        board = applyMove(board, action)
+        point = { ...point, ...applyMove(point, action), moveCount: point.moveCount + 1 }
         break
       case 'flip':
         // Reveal is part of the preceding move, not its own history point.
-        board = applyFlip(board, action.colIndex)
+        point = { ...point, ...applyFlip(point, action.colIndex) }
         break
       case 'undo':
-        board = history.pop() ?? board
+        point = history.pop() ?? point
         break
     }
+    boards.push(point)
   }
+  return { ...point, history, boards }
+}
 
-  return board
+/** The final board alone. */
+export function replay(seed: string, actions: LoggedAction[]): Board {
+  const { stock, waste, foundations, tableau } = replayGame(seed, actions)
+  return { stock, waste, foundations, tableau }
+}
+
+const layoutOf = ({ stock, waste, foundations, tableau }: Board) =>
+  [stock, waste, ...foundations, ...tableau]
+    .map(pile => pile.map(card => (card.faceUp ? '+' : '-') + card.id).join()).join('/')
+
+/**
+ * Replays a saved game only if the log really leads to the saved board. Logs
+ * from before the draw-3 fix do not; those games carry on without their history.
+ */
+export function recallGame(seed: string, actions: LoggedAction[], board: Board): ReplayedGame | null {
+  try {
+    const game = replayGame(seed, actions)
+    return layoutOf(game) === layoutOf(board) ? game : null
+  } catch {
+    return null
+  }
 }
