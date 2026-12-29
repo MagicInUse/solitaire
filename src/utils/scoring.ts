@@ -16,6 +16,8 @@
  *   Draw-3 fast win  (~80 mv, 2 min, 0 undo) ≈ 1086
  */
 
+import type { GameRules } from '../types/options'
+
 export interface ScoreParams {
   drawMode: 1 | 3
   timeSeconds: number
@@ -39,6 +41,15 @@ export function calculateScore({ drawMode, timeSeconds, moves, undosUsed }: Scor
  */
 export function calculateVegasScore(foundationCardCount: number): number {
   return foundationCardCount * 5 - 52
+}
+
+/** The score of a finished game: the Vegas profit, or the standard formula. */
+export function finalScore({ rules, elapsedSeconds, moveCount, undosUsed }: {
+  rules: GameRules; elapsedSeconds: number; moveCount: number; undosUsed: number
+}): number {
+  return rules.scoringMode === 'vegas'
+    ? calculateVegasScore(52)
+    : calculateScore({ drawMode: rules.drawMode, timeSeconds: elapsedSeconds, moves: moveCount, undosUsed })
 }
 
 /** Formats a Vegas profit/loss as "+$N" or "-$N". */

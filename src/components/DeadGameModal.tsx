@@ -1,9 +1,6 @@
 /**
  * @module DeadGameModal
- * Shown only after exhaustive visible-card analysis finds no further progress.
- *
- * Reuses the generic {@link Modal} base component so it inherits the
- * standard backdrop, portal, and entrance/exit animations.
+ * Shown only after an exhaustive search of the visible cards finds no progress.
  */
 
 import { Modal }           from './ui/Modal'
@@ -12,53 +9,30 @@ import { BrokenCardIcon }  from './icons/BrokenCardIcon'
 
 interface DeadGameModalProps {
   open: boolean
+  canUndo: boolean
   onClose: () => void
+  onUndo: () => void
+  onRestart: () => void
   onNewGame: () => void
-  onOpenSettings?: () => void
 }
 
-export function DeadGameModal({ open, onClose, onNewGame, onOpenSettings }: DeadGameModalProps) {
-  function handleNewGame() {
-    onNewGame()
-    onClose()
-  }
-
-  function handleSettings() {
-    onClose()
-    onOpenSettings?.()
-  }
-
+export function DeadGameModal({ open, canUndo, onClose, onUndo, onRestart, onNewGame }: DeadGameModalProps) {
+  // The search can finish while the player is still pressing keys, so what gets
+  // the focus must be harmless: never the button that gives up the game.
   return (
-    <Modal open={open} onClose={onClose} ariaLabel="No progress left">
-      <div className="px-6 py-7 flex flex-col gap-5">
-
-        {/* Header */}
-        <div className="text-center">
-          <div className="leading-none mb-2 flex justify-center"><BrokenCardIcon size={36} /></div>
-          <h2 className="text-white/90 text-[18px] font-bold tracking-wide">
-            No Progress Left
-          </h2>
-          <p className="text-white/45 text-[12px] mt-1.5 leading-relaxed">
-            No visible sequence can advance the foundations or reveal another card.
-            You can keep rearranging cards or start a new game.
-          </p>
-        </div>
-
-        {/* Actions */}
-        <div className="flex flex-col gap-2.5">
-          <Button variant="primary" className="w-full" onClick={handleNewGame}>
-            New Game
-          </Button>
-          <Button variant="ghost" size="sm" className="w-full" onClick={onClose}>
-            Keep Playing
-          </Button>
-          {onOpenSettings && (
-            <Button variant="ghost" size="sm" className="w-full" onClick={handleSettings}>
-              Settings
-            </Button>
-          )}
-        </div>
-
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="No moves left that help"
+      icon={<BrokenCardIcon size={22} />}
+      description={'Nothing you can see leads to another card on a foundation or a new card turned over.' +
+        (canUndo ? ' Undoing a few moves may open another way.' : '')}
+    >
+      <div className="flex flex-col gap-2.5">
+        {canUndo && <Button variant="primary" onClick={onUndo}>Undo last move</Button>}
+        <Button onClick={onClose}>Keep looking</Button>
+        <Button onClick={onRestart}>Restart this deal</Button>
+        <Button onClick={onNewGame}>New game</Button>
       </div>
     </Modal>
   )

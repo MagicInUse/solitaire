@@ -9,14 +9,10 @@
  * never warps with the playfield.
  */
 
-import {
-  CANVAS_W_LANDSCAPE, CANVAS_H, CANVAS_W_PORTRAIT, CANVAS_H_PORTRAIT,
-  CARD_W,
-  CARD_H, FACEUP_OFFSET, FACEDOWN_OFFSET,
-} from '../constants/canvas'
+import { CARD_W, CARD_H, FACEUP_OFFSET, FACEDOWN_OFFSET } from '../constants/canvas'
 import { useGameScale } from '../hooks/useGameScale'
 import { useGameStore } from '../store/useGameStore'
-import { computeColumnOffsets, getTableauAvailableHeight } from '../utils/layout'
+import { computeColumnOffsets } from '../utils/layout'
 
 function readInset(name: string): string {
   if (typeof window === 'undefined') return '0'
@@ -29,13 +25,8 @@ function readInset(name: string): string {
 }
 
 export function DebugOverlay() {
-  const { scale, layout, isPhone } = useGameScale()
+  const { scale, layout, canvasW, canvasH, tableauH: availH } = useGameScale()
   const tableau = useGameStore((s) => s.tableau)
-
-  const isPortrait = layout === 'portrait'
-  const canvasW = isPortrait ? CANVAS_W_PORTRAIT : CANVAS_W_LANDSCAPE
-  const canvasH = isPortrait ? CANVAS_H_PORTRAIT : CANVAS_H
-  const availH = getTableauAvailableHeight(layout, isPhone)
 
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -73,10 +64,10 @@ export function DebugOverlay() {
     >
       <div className="text-emerald-300 font-bold">DEBUG ?debug=1</div>
       <div>layout: {layout}  scale: {scale.toFixed(3)}</div>
-      <div>canvas: {canvasW}×{canvasH}  viewport: {vw}×{vh}</div>
+      <div>canvas: {canvasW}×{Math.round(canvasH)}  viewport: {vw}×{vh}</div>
       <div>card: {cardWpx}px  tableauH: {Math.round(availH * scale)}px  unusedW: {unusedWpct}%</div>
       <div>insets T{insets.top} R{insets.right} B{insets.bottom} L{insets.left}</div>
-      <div className="mt-1 text-emerald-300">columns (natural / avail {availH}):</div>
+      <div className="mt-1 text-emerald-300">columns (natural / avail {Math.round(availH)}):</div>
       {columns.map((c) => (
         <div key={c.i} className={c.overflow ? 'text-amber-300' : undefined}>
           c{c.i}: n{c.n} h{c.naturalH}{c.overflow ? '⚠' : ' '} fu{c.fu} fd{c.fd}{c.compressed ? ' ⊟' : ''}

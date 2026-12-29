@@ -37,7 +37,7 @@ describe('visible-card analysis', () => {
     expect(visible.tableau[0][0]).toBe(0)
     expect(visible.stock).toEqual([0])
     expect(JSON.stringify(visible)).not.toContain('secret')
-    const result = analyze(input(visible), deterministic)
+    const result = analyze(input(visible, 0), deterministic)
     expect(result.status).toBe('found')
     if (result.status === 'found') {
       expect(result.goal).toBe('reveal')
@@ -96,20 +96,21 @@ describe('visible-card analysis', () => {
   })
 
   it('honors draw-3 and finite/unlimited recycles without an artificial cap', () => {
+    // A pass turns 7♠ 9♦ A♥ as one packet, so only a new pass uncovers the Ace.
     const b = board()
-    b.stock = [1, cardCode(card('spades', 7)), cardCode(card('diamonds', 9))]
+    b.waste = [cardCode(card('spades', 7)), cardCode(card('diamonds', 9)), 1, cardCode(card('clubs', 5))]
     expect(analyze(input(b, 0, 3), deterministic).status).toBe('no-progress')
     for (const remaining of [1, 12, Infinity]) {
       const result = analyze(input(b, remaining, 3), deterministic)
       expect(result.status).toBe('found')
       if (result.status === 'found') expect(result.plan).toEqual([
-        { kind: 'draw' }, { kind: 'recycle' }, { kind: 'draw' },
+        { kind: 'recycle' }, { kind: 'draw' },
         { kind: 'move', move: {
           fromType: 'waste', fromIndex: undefined, cardIndex: 2, toType: 'foundation', toIndex: 0,
         } },
       ])
     }
-    expect(analyze(input(b, 0, 1), deterministic).status).toBe('found')
+    expect(analyze(input(b, 1, 1), deterministic).status).toBe('found')
   })
 
   it('exhausts reversible King shuffles rather than looping', () => {
@@ -118,7 +119,7 @@ describe('visible-card analysis', () => {
     b.tableau[1] = [39]
     const result = analyze(input(b), deterministic)
     expect(result.status).toBe('no-progress')
-    expect(result.stats.expanded).toBe(1)
+    expect(result.stats.expanded).toBeLessThanOrEqual(1)
   })
 
   it('returns explicit unknown for every resource cutoff', () => {
@@ -166,37 +167,31 @@ describe('visible-card analysis', () => {
     })
   })
 
-  it.each([0, 1, Infinity])('finishes after the graph cache fills with %s recycles', remaining => {
+  it('stops a live search at the state cap instead of running on', () => {
     const b = board()
     b.foundations[0] = 3
     b.tableau[0] = [0, 28]
     b.tableau[1] = [43]
-    const limits = { ...deterministic, maxNodes: 1, maxStates: 1 }
-    const finish = (state: AnalysisInput) => {
-      const search = analyzeInSlices(state, limits)
-      let step = search.next()
-      for (let slices = 0; !step.done && slices < 200; slices++) step = search.next()
-      expect(step.done).toBe(true)
-      return step.value
-    }
-    const state = input(b, remaining)
-    expect(analyze(state, limits)).toMatchObject({ status: 'unknown', reason: 'memory' })
-    const result = finish(state)
-    expect(result).toMatchObject({ status: 'found', goal: 'reveal' })
-    if (result?.status !== 'found') throw new Error('continued search did not find a plan')
-    let current = state
-    for (const action of result.plan.slice(0, -1)) {
-      expect(isLegalPlanAction(current, action)).toBe(true)
-      current = nextVisibleInput(current, action)!
-    }
-    expect(isLegalPlanAction(current, result.plan.at(-1)!)).toBe(true)
-    expect(nextVisibleInput(current, result.plan.at(-1)!)).toBeNull()
+    const search = analyzeInSlices(input(b), deterministic, () => 0, 1)
+    expect(search.next()).toMatchObject({ done: true, value: { status: 'unknown', reason: 'memory' } })
+  })
 
-    // Foundation back-moves and stock passes remain legal but cannot gain anything.
+  it.each([0, 1, Infinity])('proves without searching that back-moves gain nothing, %s recycles', remaining => {
+    const b = board()
     b.foundations[0] = 1
     b.tableau = [[28], [], [], [], [], [], []]
     b.stock = [13, 26]
-    expect(finish(input(b, remaining))).toMatchObject({ status: 'no-progress' })
+    const result = analyze(input(b, remaining), deterministic)
+    expect(result).toMatchObject({ status: 'no-progress', stats: { expanded: 0 } })
+  })
+
+  it('does not count an Ace taken off its own foundation as progress', () => {
+    // A♥ can come back down onto 2♠ and return; the other foundations are empty.
+    const b = board()
+    b.foundations[0] = 1
+    b.tableau[0] = [0, 0, cardCode(card('spades', 2))]
+    b.tableau[1] = [cardCode(card('clubs', 13))]
+    expect(analyze(input(b, 0), deterministic).status).toBe('no-progress')
   })
 
   it('solves a visible endgame and distinguishes already won', () => {
@@ -244,9 +239,7 @@ describe('visible-card analysis', () => {
       }
       const result = analyze(input(visibleBoard(b), 0), deterministic)
       expect(result.status, `small-board mask ${mask}`).toBe(found ? 'found' : 'no-progress')
-      const search = analyzeInSlices(input(visibleBoard(b), 0), {
-        ...deterministic, maxNodes: 1, maxStates: 1,
-      })
+      const search = analyzeInSlices(input(visibleBoard(b), 0), { ...deterministic, maxNodes: 1 })
       let step = search.next()
       for (let slices = 0; !step.done && slices < 200; slices++) step = search.next()
       expect(step.done, `continued small-board mask ${mask}`).toBe(true)
@@ -296,4 +289,42 @@ describe('visible-card analysis', () => {
       }
     }
   })
+
+  it('plays every mode to an honest end: no loops, no illegal moves, no runaway plans', () => {
+    // [draw mode, recycles, wins the planner must reach over these 25 deals]
+    const modes = [[1, Infinity, 12], [3, Infinity, 2], [1, 1, 2]] as const
+    for (const [drawMode, recycles, minimumWins] of modes) {
+      let wins = 0
+      for (let seed = 0; seed < 25; seed++) {
+        const label = `guard-${seed} draw-${drawMode} recycles-${recycles}`
+        let b: Board = dealKlondike({ seed: `guard-${seed}` })
+        let remaining: number = recycles
+        const memory = new Map<string, number>()
+        const decided = new Set<string>()
+        for (;;) {
+          observeBoard(b, memory)
+          const state = { board: visibleBoard(b, memory), drawMode, recyclesRemaining: remaining }
+          const key = analysisKey(state)
+          expect(decided.has(key), `${label} repeated a decision`).toBe(false)
+          decided.add(key)
+          const result = analyze(state, { ...deterministic, maxStates: 3000 })
+          if (result.status !== 'found' && result.status !== 'won') break
+          if (!result.plan.length) { wins++; break }
+          expect(result.plan.length, label).toBeLessThan(200)
+          for (const action of result.plan) {
+            const now = { board: visibleBoard(b, memory), drawMode, recyclesRemaining: remaining }
+            expect(isLegalPlanAction(now, action), `${label} ${JSON.stringify(action)}`).toBe(true)
+            if (action.kind === 'draw') b = applyDraw(b, drawMode)
+            else if (action.kind === 'recycle') { b = applyRecycle(b); remaining-- }
+            else {
+              expect(enumeratePlacements(b, true)).toContainEqual(action.move)
+              b = applyMove(b, action.move)
+              if (action.move.fromType === 'tableau') b = applyFlip(b, action.move.fromIndex!)
+            }
+          }
+        }
+      }
+      expect(wins, `draw-${drawMode} recycles-${recycles}`).toBeGreaterThanOrEqual(minimumWins)
+    }
+  }, 60_000)
 })

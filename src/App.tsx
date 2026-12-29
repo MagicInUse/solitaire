@@ -2,86 +2,91 @@ import { useEffect, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { GameBoard }   from './components/GameBoard'
 import { MenuButton }  from './components/menu/MenuButton'
-import { MenuModal }   from './components/menu/MenuModal'
-import { useGameStore } from './store/useGameStore'
+import { MenuModal, type PanelId } from './components/menu/MenuModal'
+import { LiveRegion }  from './components/StatusLine'
+import { UpdateBanner } from './components/UpdateBanner'
+import { Modal }       from './components/ui/Modal'
+import { Button }      from './components/ui/Button'
+import { isInProgress, useGameStore } from './store/useGameStore'
 import { useOptionsStore } from './store/useOptionsStore'
+import { readSeed } from './store/validation'
+
+const UPDATE_CHECK_MS = 60 * 60 * 1000
 
 /**
- * Shown when a new service worker is waiting to activate.
- * Styled to match the existing New Game button so it feels native to the game.
- *
- * Guards:
- * - Only surfaces when the player is idle (no game in progress, or game won) —
- *   never interrupts an active session.
- * - Dismissible for the current session so the player is never coerced.
- * - Polls for updates hourly via onRegisteredSW so long-running sessions
- *   eventually see a new version.
+ * `?seed=<seed>` opens one particular deal. It is used once and then dropped
+ * from the address, so refreshing continues the game instead of restarting it.
  */
-function UpdateBanner() {
-  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
-    onRegisteredSW(_swUrl, r) {
-      // Check for updates every hour so long-running sessions see new deploys.
-      if (r) setInterval(() => r.update(), 60 * 60 * 1000)
-    },
-  })
-  const moveCount = useGameStore(s => s.moveCount)
-  const won = useGameStore(s => s.won)
-  const [dismissed, setDismissed] = useState(false)
-
-  // Only show when idle: game hasn't started yet, or is already won.
-  const idle = moveCount === 0 || won
-  if (!needRefresh || !idle || dismissed) return null
-
-  return (
-    <div
-      className="update-banner-top fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2 rounded-md bg-black/72 text-white/90 text-[13px] font-semibold tracking-[0.04em] whitespace-nowrap"
-    >
-      Update available
-      <button
-        className="py-1 px-3 border-0 rounded bg-white/18 text-white/90 text-[13px] font-semibold cursor-pointer"
-        onClick={() => updateServiceWorker(true)}
-      >
-        Reload
-      </button>
-      <button
-        aria-label="Dismiss update notification"
-        className="flex items-center justify-center w-5 h-5 p-0 border-0 rounded bg-transparent text-white/45 text-base leading-none cursor-pointer"
-        onClick={() => setDismissed(true)}
-      >
-        ×
-      </button>
-    </div>
-  )
+function takeSeedFromAddress(): string | null {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has('seed')) return null
+  const seed = readSeed(url.searchParams.get('seed'))
+  url.searchParams.delete('seed')
+  window.history.replaceState(window.history.state, '', url)
+  return seed
 }
 
 export default function App() {
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [menu, setMenu] = useState<{ open: boolean; panel: PanelId }>({ open: false, panel: 'new-game' })
+  /** A deal from a link that would replace a game in progress. */
+  const [offeredSeed, setOfferedSeed] = useState<string | null>(null)
 
-  // Dev/replay affordance: `?seed=<seed>` forces a specific reproducible deal
-  // on load, and the active seed is mirrored to `window.__solitaireSeed` so a
-  // failing game can be captured and replayed. Runs once per page load.
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
+    onRegisteredSW(_swUrl, registration) {
+      // Long-running sessions still hear about new versions. Being offline is not an error.
+      if (registration) setInterval(() => { registration.update().catch(() => {}) }, UPDATE_CHECK_MS)
+    },
+  })
+  const update = () => void updateServiceWorker(true)
+
   useEffect(() => {
-    const seed = new URLSearchParams(window.location.search).get('seed')
-    if (seed) useGameStore.getState().newGame(seed)
+    const seed = takeSeedFromAddress()
+    const game = useGameStore.getState()
+    if (!seed || seed === game.seed) return
+    if (isInProgress(game)) queueMicrotask(() => setOfferedSeed(seed))
+    else game.newGame(seed)
   }, [])
 
+  // Lets a game be captured and replayed when reporting a problem.
   const seed = useGameStore(s => s.seed)
   useEffect(() => {
     ;(window as unknown as { __solitaireSeed?: string }).__solitaireSeed = seed
   }, [seed])
 
-  // Apply the theme to the document root
   const colorScheme = useOptionsStore(s => s.colorScheme)
   useEffect(() => {
     document.documentElement.dataset.theme = colorScheme
   }, [colorScheme])
 
+  const openMenu = (panel: PanelId = 'new-game') => setMenu({ open: true, panel })
+
   return (
     <>
-      <GameBoard settingsOpen={menuOpen} onOpenSettings={() => setMenuOpen(true)} />
-      <MenuButton onClick={() => setMenuOpen(true)} />
-      <MenuModal open={menuOpen} onClose={() => setMenuOpen(false)} />
-      <UpdateBanner />
+      <GameBoard covered={menu.open || offeredSeed !== null} onOpenMenu={openMenu} />
+      <MenuButton onClick={() => openMenu()} />
+      {needRefresh && <UpdateBanner onUpdate={update} />}
+      <MenuModal
+        open={menu.open}
+        panel={menu.panel}
+        onPanelChange={panel => setMenu({ open: true, panel })}
+        onClose={() => setMenu(current => ({ ...current, open: false }))}
+        onUpdate={needRefresh ? update : undefined}
+      />
+      <Modal
+        open={offeredSeed !== null}
+        onClose={() => setOfferedSeed(null)}
+        title="Open this deal?"
+        description="This link opens a particular deal. You have a game in progress; opening the deal gives it up and counts it as a loss."
+      >
+        <div className="flex flex-col gap-2.5">
+          <Button variant="primary" onClick={() => setOfferedSeed(null)}>Keep my game</Button>
+          <Button variant="danger" onClick={() => {
+            useGameStore.getState().newGame(offeredSeed ?? undefined)
+            setOfferedSeed(null)
+          }}>Open the deal</Button>
+        </div>
+      </Modal>
+      <LiveRegion />
     </>
   )
 }

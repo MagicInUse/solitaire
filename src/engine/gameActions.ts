@@ -53,6 +53,9 @@ export type MoveParams = {
  * Draws `drawMode` cards (clamped to stock size) from the top of the stock
  * onto the waste, flipping them face-up.  Returns the board unchanged when
  * the stock is empty.
+ *
+ * A draw-3 turns the packet over, so the third card down ends up on top. With
+ * a recycle flipping the waste back, every pass then offers the same cards.
  */
 export function applyDraw(board: Board, drawMode: 1 | 3): Board {
   if (board.stock.length === 0) return board
@@ -60,6 +63,7 @@ export function applyDraw(board: Board, drawMode: 1 | 3): Board {
   const newStock = board.stock.slice(0, board.stock.length - count)
   const drawn = board.stock
     .slice(board.stock.length - count)
+    .reverse()
     .map((c) => ({ ...c, faceUp: true }))
   return { ...board, stock: newStock, waste: [...board.waste, ...drawn] }
 }

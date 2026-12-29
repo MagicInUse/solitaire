@@ -11,11 +11,8 @@
  * CSS transitions are invisible to FM's layout system — no jump.
  */
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
-import vqLogo from '../assets/veriquery-logo.png'
-import { getCardBack } from '../utils/cardBacks'
-import { PADDING, CARD_W, CARD_H, GAP, CANVAS_W } from '../constants/canvas'
-
-const FAN_OFFSET = 14
+import { CardBack } from './CardBack'
+import { PADDING, CARD_W, CARD_H, FAN_OFFSET } from '../constants/canvas'
 
 interface RecycleAnimationProps {
   /** Number of visible waste cards (1 for draw-1, up to 3 for draw-3). */
@@ -25,15 +22,14 @@ interface RecycleAnimationProps {
   /** Active card back design id. */
   cardBackId: string
   /** Logical canvas width for the current orientation (portrait 390 / landscape 462). */
-  canvasW?: number
+  canvasW: number
   /** Pixel gap between the stock and waste piles (portrait 6 / landscape 18). */
-  gap?: number
+  gap: number
   /** Called after the final card's animation completes. */
   onComplete: () => void
 }
 
-export function RecycleAnimation({ visibleWasteCount, deckLocation, cardBackId, canvasW = CANVAS_W, gap = GAP, onComplete }: RecycleAnimationProps) {
-  const back = getCardBack(cardBackId)
+export function RecycleAnimation({ visibleWasteCount, deckLocation, cardBackId, canvasW, gap, onComplete }: RecycleAnimationProps) {
   // `started` drives the translateX transition (false = initial position, true = stock position).
   // Double-rAF ensures the browser paints the initial state before the transition fires.
   const [started, setStarted] = useState(false)
@@ -123,7 +119,7 @@ export function RecycleAnimation({ visibleWasteCount, deckLocation, cardBackId, 
       {cards.map(({ fromX, delay, isLast }, idx) => (
         <div
           key={idx}
-          className={`absolute rounded-[5px] border border-black/25 shadow-[1px_2px_4px_rgba(0,0,0,0.35)] overflow-hidden flex items-center justify-center card-back-${back.id}`}
+          className="absolute rounded-[5px] shadow-[1px_2px_4px_rgba(0,0,0,0.35)]"
           style={{
             left: fromX,
             top: PADDING,
@@ -134,13 +130,7 @@ export function RecycleAnimation({ visibleWasteCount, deckLocation, cardBackId, 
           }}
           onTransitionEnd={isLast ? (e) => handleLastCardEnd(e.propertyName) : undefined}
         >
-          <div className={`absolute inset-1 rounded-xs z-0 pointer-events-none card-back-${back.id}-inner`} />
-          <div className={`absolute inset-1 rounded-xs z-2 pointer-events-none border card-back-${back.id}-border`} />
-          {back.showLogo ? (
-            <img src={vqLogo} className="w-5 h-auto opacity-90 relative z-3 pointer-events-none" alt="" draggable={false} />
-          ) : back.CenterIcon ? (
-            <back.CenterIcon size={16} fill="currentColor" strokeWidth={0} className="relative z-3 pointer-events-none opacity-35" />
-          ) : null}
+          <CardBack id={cardBackId} />
         </div>
       ))}
     </div>

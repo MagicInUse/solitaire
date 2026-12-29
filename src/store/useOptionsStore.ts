@@ -9,13 +9,14 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { GameOptions, DrawMode, DeckLocation, ScoringMode, AISpeed, InteractionMode, ColorScheme } from '../types/options'
 import { DEFAULT_OPTIONS } from '../types/options'
+import { safeStorage } from './safeStorage'
+import { readOptions } from './validation'
 
 interface OptionsStore extends GameOptions {
   setDrawMode: (mode: DrawMode) => void
   setDeckLocation: (loc: DeckLocation) => void
   setCardBackId: (id: string) => void
   setAnimationsEnabled: (v: boolean) => void
-  setSfxEnabled: (v: boolean) => void
   setStockRecycles: (v: number | 'unlimited') => void
   setUndoLimit: (v: number | 'unlimited') => void
   setHintsEnabled: (v: boolean) => void
@@ -37,7 +38,6 @@ export const useOptionsStore = create<OptionsStore>()(
       setDeckLocation:       (deckLocation)       => set({ deckLocation }),
       setCardBackId:         (cardBackId)         => set({ cardBackId }),
       setAnimationsEnabled:  (animationsEnabled)  => set({ animationsEnabled }),
-      setSfxEnabled:         (sfxEnabled)         => set({ sfxEnabled }),
       setStockRecycles:      (stockRecycles)      => set({ stockRecycles }),
       setUndoLimit:          (undoLimit)          => set({ undoLimit }),
       setHintsEnabled:       (hintsEnabled)       => set({ hintsEnabled }),
@@ -53,6 +53,8 @@ export const useOptionsStore = create<OptionsStore>()(
     {
       name: 'solitaire-options',
       version: 4,
+      storage: safeStorage<GameOptions>(),
+      partialize: options => readOptions(options),
       // v1 → v2: introduce interactionMode. Existing installs adopt the new
       // single-tap default (the previous implicit behaviour was double-tap,
       // but single-tap is the new product default for everyone).
@@ -68,6 +70,7 @@ export const useOptionsStore = create<OptionsStore>()(
         }
         return { ...DEFAULT_OPTIONS, ...state }
       },
+      merge: (persisted, current) => ({ ...current, ...readOptions(persisted) }),
     }
   )
 )

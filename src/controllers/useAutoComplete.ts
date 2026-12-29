@@ -12,7 +12,6 @@
 
 import { useEffect, useState } from 'react'
 import { useGameStore }    from '../store/useGameStore'
-import { useSounds }       from '../hooks/useSounds'
 import { canMoveStack }    from '../engine/rules'
 import type { Pile }       from '../types/cards'
 
@@ -30,8 +29,6 @@ export function useAutoComplete(): UseAutoCompleteReturn {
   const won         = useGameStore((s) => s.won)
   const dealId      = useGameStore((s) => s.dealId)
   const moveCards   = useGameStore((s) => s.moveCards)
-
-  const { playSfx } = useSounds()
 
   const [autoCompleting, setAutoCompleting] = useState(false)
 
@@ -61,7 +58,6 @@ export function useAutoComplete(): UseAutoCompleteReturn {
         toType:    'foundation',
         toIndex:   nextMove.foundationIdx,
       })
-      playSfx('CARD_PLACE')
     }, 120)
 
     return () => clearTimeout(id)

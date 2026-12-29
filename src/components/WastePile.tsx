@@ -1,33 +1,31 @@
 import { useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import type { Card } from "../types/cards"
 import { useGameStore }    from "../store/useGameStore"
 import { useOptionsStore } from "../store/useOptionsStore"
 import { useAnimations }   from "../hooks/useAnimations"
-import { CardView }        from "./CardView"
+import { CardView, type OnTap } from "./CardView"
 import { CARD_W, GAP, FAN_OFFSET } from "../constants/canvas"
 import { DURATION, EASE }  from "../constants/animations"
+import { visibleWaste }    from '../utils/layout'
+import { cardName }        from '../controllers/interactions'
 
 interface WastePileProps {
   scale:         number
   isDraggingNow: boolean
-  onDoubleClick: (card: Card, cardIndex: number, sourceType: "waste" | "tableau" | "foundation", sourceIndex?: number) => void
-  selected?: boolean
-  isGestureSuppressed?: () => boolean
+  onTap:         OnTap
+  selected:      boolean
+  focusable:     boolean
 }
-
-const visibleCount = (wasteLength: number, drawMode: number) =>
-  drawMode === 1 ? Math.min(1, wasteLength) : Math.min(3, wasteLength)
 
 /**
  * Renders the waste fan with full draw-1 / draw-3 entrance animations.
  * Manages its own animation tracking so GameBoard stays free of it.
  */
-export function WastePile({ scale, isDraggingNow, onDoubleClick, selected, isGestureSuppressed }: WastePileProps) {
+export function WastePile({ scale, isDraggingNow, onTap, selected, focusable }: WastePileProps) {
   const waste      = useGameStore((s) => s.waste)
   const drawId     = useGameStore((s) => s.drawId)
   const activeHint = useGameStore((s) => s.activeHint)
-  const drawMode     = useOptionsStore((s) => s.drawMode)
+  const drawMode     = useGameStore((s) => s.rules.drawMode)
   const deckLocation = useOptionsStore((s) => s.deckLocation)
   const animationsEnabled = useAnimations()
 
@@ -40,7 +38,7 @@ export function WastePile({ scale, isDraggingNow, onDoubleClick, selected, isGes
     prevVisibleCount: 0,
   }))
   if (tracked.waste !== waste || tracked.drawId !== drawId || tracked.drawMode !== drawMode) {
-    const prevCount = visibleCount(tracked.waste.length, tracked.drawMode)
+    const prevCount = visibleWaste(tracked.waste.length, tracked.drawMode)
     setTracked({
       waste, drawId, drawMode,
       isFirstRender: false,
@@ -50,7 +48,7 @@ export function WastePile({ scale, isDraggingNow, onDoubleClick, selected, isGes
     })
   }
 
-  const visibleWasteCount = visibleCount(waste.length, drawMode)
+  const visibleWasteCount = visibleWaste(waste.length, drawMode)
   const wasteContainerW   = visibleWasteCount <= 1 ? 48 : 48 + (visibleWasteCount - 1) * FAN_OFFSET
 
   const wasNewDraw   = !tracked.isFirstRender && !isDraggingNow && drawId !== tracked.prevDrawId
@@ -117,11 +115,10 @@ export function WastePile({ scale, isDraggingNow, onDoubleClick, selected, isGes
                   cardIndex={cardIdx}
                   sourceType="waste"
                   scale={scale}
-                  draggable={isTop}
-                  onDoubleClick={isTop ? onDoubleClick : undefined}
+                  control={isTop ? { label: `${cardName(card)}, waste`, spot: 'waste', focusable } : undefined}
+                  onTap={onTap}
                   hinted={isTop && activeHint?.fromType === 'waste'}
                   selected={isTop && selected}
-                  isGestureSuppressed={isGestureSuppressed}
                 />
               </motion.div>
             </motion.div>

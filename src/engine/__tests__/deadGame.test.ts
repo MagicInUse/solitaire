@@ -156,27 +156,14 @@ describe('isDeadGame (AXIS 1 — liveness)', () => {
   })
 
   it('returns false when buried waste card can unlock tableau progress', () => {
-    // waste: [6♥, 7♠(top)] — top (7♠) has nowhere to go; buried 6♥ can land on tableau
-    // After recycling, 6♥ comes out first
-    // tableau col 0: [8♣] — 7♠ could go there, but 6♥ can go on 7♠ (which would be placed by the first-order check of 7♠)
-    // Actually, let's make it simpler:
-    // buried 7♠ can land on 8♥ in tableau, then there's a follow-up: 6♥ from waste[last]
-    //
-    // waste = [buried_7spades, top_something_useless]
-    // After recycle: 7♠ is drawn first; tableau has 8♥; placing 7♠ on 8♥ lets 6♣ (in tableau) land there
+    // Draw-3, waste = [2♣, 3♦, 7♠, 9♦(top)]. A new pass turns the first packet
+    // 2♣ 3♦ 7♠, which leaves 7♠ playable on 8♥; 6♥ can then follow it.
     const tableau = emptyTableau()
-    tableau[0] = [card('hearts', 8)]  // 8♥ — 7♠ can land here
-    tableau[1] = [card('hearts', 6)]  // 6♥ — after 7♠ lands, 6♣ or 6♦ could land on 7♠
-
-    // Buried: 7♠ (index 0), Top: 9♦ (index 1, current top — can't go anywhere)
-    const waste: Pile = [card('spades', 7), card('diamonds', 9)]
-
-    // After recycle: 7♠ → tableau[0] (on 8♥); follow-up: any direct progress move on new board?
-    // New board: tableau[0] = [8♥, 7♠]; need something to go on 7♠ or any other progress
-    // tableau[1] = [6♥] — 6♥ can't go on 7♠ (same colour red on black is fine, but 6♥ is red, 7♠ is black: yes!)
-    // Actually 6♥ (red) on 7♠ (black) with 6 = 7-1: valid!
-    // But 6♥ is in tableau col 1, and moving it to 7♠ in col 0 is a tableau move.
-    // Does it reveal hidden? col1 only has [6♥], moving it empties col 1 → cardIndex===0 → isDirectProgress=true
+    tableau[0] = [card('hearts', 8)]
+    tableau[1] = [card('hearts', 6)]
+    const waste: Pile = [
+      card('clubs', 2), card('diamonds', 3), card('spades', 7), card('diamonds', 9),
+    ]
 
     expect(isDeadGame({
       stock: [],
@@ -188,7 +175,7 @@ describe('isDeadGame (AXIS 1 — liveness)', () => {
   })
 
   it('returns false when a buried waste card can be placed, even into a dead-end (liveness)', () => {
-    // waste = [9♠(buried), 3♥(top)]; tableau [10♦],[8♣]; unlimited recycles.
+    // waste = [2♣, 4♥, 9♠(buried), 3♥(top)]; tableau [10♦],[8♣]; unlimited recycles.
     // Recycling surfaces 9♠, which legally lands on 10♦ — that placement alone
     // keeps the game ALIVE under axis-1 liveness, even though no further
     // PROGRESS follows (8♣ can't continue on 9♠, same colour). The "leads
@@ -197,7 +184,9 @@ describe('isDeadGame (AXIS 1 — liveness)', () => {
     tableau2[0] = [card('diamonds', 10)]  // 10♦ — 9♠ can land here
     tableau2[1] = [card('clubs', 8)]      // 8♣ — can't go on 9♠ (same colour black)
 
-    const waste2: Pile = [card('spades', 9), card('hearts', 3)]
+    const waste2: Pile = [
+      card('clubs', 2), card('hearts', 4), card('spades', 9), card('hearts', 3),
+    ]
 
     expect(isDeadGame({
       stock: [],
@@ -248,22 +237,14 @@ describe('isDeadGame (AXIS 1 — liveness)', () => {
     // cardA (buried earlier) places on tableau, enabling cardB to stack on top
     // which then has a follow-up progress move
 
-    // waste = [7♠(i=0), 6♥(i=1), useless(top)]
-    // tableau[0] = [8♥] — 7♠ lands here
-    // After placing 7♠ on [8♥]: tableau[0]=[8♥,7♠]
-    // 6♥ can land on 7♠? 6♥(red) on 7♠(black), 6=7-1 ✓
-    // After placing 6♥ on 7♠: tableau[0]=[8♥,7♠,6♥]
-    // Follow-up: tableau[1]=[5♣] can go on 6♥? 5♣(black) on 6♥(red), 5=6-1 ✓
-    // That empties col 1 → cardIndex===0 → isDirectProgress=true
-
+    // Draw-3, waste = [2♦, 6♥, 7♠, 3♦(top)]; tableau [8♥], [5♣].
+    // The new pass exposes 7♠ → 8♥. That uncovers 6♥ → 7♠, then 5♣ → 6♥.
     const tableau = emptyTableau()
     tableau[0] = [card('hearts', 8)]
     tableau[1] = [card('clubs', 5)]
 
     const waste: Pile = [
-      card('spades', 7),   // i=0 buried
-      card('hearts', 6),   // i=1 buried
-      card('diamonds', 2), // top — useless
+      card('diamonds', 2), card('hearts', 6), card('spades', 7), card('diamonds', 3),
     ]
 
     expect(isDeadGame({
@@ -308,48 +289,43 @@ describe('isDeadGame (AXIS 1 — liveness)', () => {
     })).toBe(true)
   })
 
-  it('returns false when playable card is at cycle-2 draw-3 position (needs 2 recycles)', () => {
-    // waste = [2♦(pos0), 9♣(pos1), A♥(pos2), 5♠(pos3), 8♣(pos4), Q♦(pos5=top)]
-    // Draw-3 cycle-1: exposes pos0 (2♦) then pos3 (5♠) — neither goes to empty foundations
-    // Draw-3 cycle-2: exposes pos2 (A♥) — goes straight to empty foundation!
-    // With recyclesRemaining=2 the BFS finds A♥ → foundation → returns false (not dead)
-    const waste: Pile = [
-      card('diamonds', 2),  // pos0
-      card('clubs', 9),     // pos1
-      card('hearts', 1),    // pos2 — Ace, only reachable on cycle 2
-      card('spades', 5),    // pos3
-      card('clubs', 8),     // pos4
-      card('diamonds', 12), // pos5 top
+  // Draw-3 turns packets of three, so a pass over six cards exposes positions
+  // 2 and 5 and nothing else, no matter how often the waste is turned over.
+  const sixCards = (acePosition: number): Pile => {
+    const pile = [
+      card('diamonds', 2), card('clubs', 9), card('spades', 5),
+      card('clubs', 8), card('diamonds', 12),
     ]
-    expect(isDeadGame({
-      stock: [],
-      waste,
-      foundations: emptyFoundations(),
-      tableau: emptyTableau(),
-      recyclesRemaining: 2,
-      drawMode: 3,
-    })).toBe(false)
+    pile.splice(acePosition, 0, card('hearts', 1))
+    return pile
+  }
+  const aceBoard = (acePosition: number, recyclesRemaining: number) => ({
+    stock: [],
+    waste: sixCards(acePosition),
+    foundations: emptyFoundations(),
+    tableau: emptyTableau(),
+    recyclesRemaining,
+    drawMode: 3 as const,
   })
 
-  it('returns true for same cycle-2 scenario with only 1 recycle available', () => {
-    // Same board — A♥ is at cycle-2 position, but with only 1 recycle available
-    // the BFS only explores cycle-1 positions (pos0 and pos3), never reaches A♥
-    const waste: Pile = [
-      card('diamonds', 2),  // pos0
-      card('clubs', 9),     // pos1
-      card('hearts', 1),    // pos2 — only exposed on cycle 2
-      card('spades', 5),    // pos3
-      card('clubs', 8),     // pos4
-      card('diamonds', 12), // pos5 top
-    ]
-    expect(isDeadGame({
-      stock: [],
-      waste,
-      foundations: emptyFoundations(),
-      tableau: emptyTableau(),
-      recyclesRemaining: 1,
-      drawMode: 3,
-    })).toBe(true)
+  it('returns false when one more draw-3 pass exposes a playable card', () => {
+    expect(isDeadGame(aceBoard(2, 1))).toBe(false)
+  })
+
+  it('returns true for the same board with no recycles left', () => {
+    expect(isDeadGame(aceBoard(2, 0))).toBe(true)
+  })
+
+  it('returns true when the playable card is never on top of a draw-3 packet', () => {
+    for (const position of [0, 1, 3, 4]) {
+      expect(isDeadGame(aceBoard(position, Infinity))).toBe(true)
+      expect(hasReachableProgress(aceBoard(position, Infinity))).toBe(false)
+    }
+  })
+
+  it('agrees with hasReachableProgress about the exposed Ace', () => {
+    expect(hasReachableProgress(aceBoard(2, 1))).toBe(true)
+    expect(hasReachableProgress(aceBoard(2, 0))).toBe(false)
   })
 })
 
@@ -379,7 +355,9 @@ describe('hasReachableProgress (AXIS 2/3 — genuine advancement)', () => {
     const tableau = emptyTableau()
     tableau[0] = [card('diamonds', 10)]
     tableau[1] = [card('clubs', 8)]
-    const waste: Pile = [card('spades', 9), card('hearts', 3)]
+    const waste: Pile = [
+      card('clubs', 2), card('hearts', 4), card('spades', 9), card('hearts', 3),
+    ]
 
     expect(hasReachableProgress({
       stock: [],
@@ -402,44 +380,6 @@ describe('hasReachableProgress (AXIS 2/3 — genuine advancement)', () => {
       tableau,
       recyclesRemaining: 0,
     })).toBe(true)
-  })
-
-  it('returns true when an Ace at the cycle-2 draw-3 position can reach the foundation', () => {
-    const waste: Pile = [
-      card('diamonds', 2),
-      card('clubs', 9),
-      card('hearts', 1),   // Ace — only exposed on cycle 2
-      card('spades', 5),
-      card('clubs', 8),
-      card('diamonds', 12),
-    ]
-    expect(hasReachableProgress({
-      stock: [],
-      waste,
-      foundations: emptyFoundations(),
-      tableau: emptyTableau(),
-      recyclesRemaining: 2,
-      drawMode: 3,
-    })).toBe(true)
-  })
-
-  it('returns false for the same Ace board when only 1 recycle is available', () => {
-    const waste: Pile = [
-      card('diamonds', 2),
-      card('clubs', 9),
-      card('hearts', 1),
-      card('spades', 5),
-      card('clubs', 8),
-      card('diamonds', 12),
-    ]
-    expect(hasReachableProgress({
-      stock: [],
-      waste,
-      foundations: emptyFoundations(),
-      tableau: emptyTableau(),
-      recyclesRemaining: 1,
-      drawMode: 3,
-    })).toBe(false)
   })
 })
 

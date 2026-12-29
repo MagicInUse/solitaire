@@ -35,16 +35,6 @@ export interface GameState {
 }
 
 /**
- * A point-in-time snapshot of the board piles used for the undo history.
- * Intentionally the same shape as {@link GameState} — treated as a
- * semantic alias so the type system won't conflate the two usages.
- */
-export interface GameStateSnapshot extends Readonly<GameState> {
-  /** Move count at the time of the snapshot — restored on undo. */
-  readonly moveCount: number
-}
-
-/**
  * Describes a valid move the hint system has identified for the player.
  * Stored as `activeHint` in the game store; GameBoard uses it to highlight
  * the source card and valid target.

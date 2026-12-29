@@ -2,10 +2,9 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { clsx } from 'clsx'
 import { Heart, Diamond, Club, Spade, type LucideIcon } from 'lucide-react'
 import type { Card } from '../types/cards'
-import vqLogo from '../assets/veriquery-logo.png'
 import { useOptionsStore } from '../store/useOptionsStore'
 import { useAnimations } from '../hooks/useAnimations'
-import { getCardBack } from '../utils/cardBacks'
+import { CardBack } from './CardBack'
 
 const RANK_LABELS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'] as const
 const SUIT_ICONS: Record<string, LucideIcon> = {
@@ -33,7 +32,6 @@ export function CardFace({ card }: CardFaceProps) {
   const cardBackId = useOptionsStore((s) => s.cardBackId)
   const highContrastCards = useOptionsStore((s) => s.highContrastCards)
   const animationsEnabled = useAnimations()
-  const back = getCardBack(cardBackId)
 
   const isRed = card.suit === 'hearts' || card.suit === 'diamonds'
   const isSpade = card.suit === 'spades'
@@ -45,40 +43,16 @@ export function CardFace({ card }: CardFaceProps) {
       {!card.faceUp ? (
         <motion.div
           key="down"
-          className={`relative w-full h-full rounded-[5px] border card-outline-themed shadow-[1px_2px_4px_rgba(0,0,0,0.35)] shrink-0 overflow-hidden flex items-center justify-center card-back-${back.id}`}
+          className="w-full h-full rounded-[5px] shadow-[1px_2px_4px_rgba(0,0,0,0.35)]"
           exit={animationsEnabled ? { scaleX: 0 } : undefined}
           transition={{ duration: 0.075, ease: 'easeIn' }}
         >
-          {/* Inner inset frame background */}
-          <div
-            className={`absolute inset-1 rounded-xs z-0 pointer-events-none card-back-${back.id}-inner`}
-          />
-          {/* Inner inset frame border */}
-          <div
-            className={`absolute inset-1 rounded-xs z-2 pointer-events-none border card-back-${back.id}-border`}
-          />
-          {/* Centre content */}
-          {back.showLogo ? (
-            <img
-              src={vqLogo}
-              className="w-5 h-auto opacity-90 relative z-3 pointer-events-none"
-              alt=""
-              draggable={false}
-            />
-          ) : back.CenterIcon ? (
-            <back.CenterIcon
-              size={16}
-              fill="currentColor"
-              strokeWidth={0}
-              className="relative z-3 pointer-events-none opacity-35"
-            />
-          ) : null}
+          <CardBack id={cardBackId} />
         </motion.div>
       ) : (
         <motion.div
           key="up"
           className={clsx("relative w-full h-full rounded-[5px] border card-outline-themed shadow-[1px_2px_4px_rgba(0,0,0,0.35)] shrink-0 overflow-hidden card-face-bg flex items-center justify-center", highContrastCards && 'card-readable', isRed ? "card-text-red" : "card-text-black")}
-          aria-label={`${rankLabel} of ${card.suit}`}
           initial={animationsEnabled ? { scaleX: 0 } : false}
           animate={{ scaleX: 1 }}
           transition={{ duration: 0.075, ease: 'easeOut' }}

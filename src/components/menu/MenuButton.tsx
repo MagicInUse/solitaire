@@ -1,7 +1,7 @@
 /**
  * @module MenuButton
- * Hamburger icon button — fixed to the bottom-left of the viewport,
- * replacing the old "New Game" button. Opens the main menu modal.
+ * Hamburger icon button — fixed to the bottom-left of the viewport. On phones
+ * the menu button sits in the action bar instead.
  */
 
 import { useGameScale } from '../../hooks/useGameScale'
@@ -15,9 +15,11 @@ export function MenuButton({ onClick }: MenuButtonProps) {
   if (isPhone) return null
   return (
     <button
+      type="button"
       aria-label="Open menu"
+      title="Menu"
       onClick={onClick}
-      className="fixed menu-button-safe-pos z-10 w-11 h-11 rounded-md bg-black/38 hover:bg-black/56 active:bg-black/68 text-white/85 transition-colors cursor-pointer border-0 flex items-center justify-center"
+      className="fixed menu-button-safe-pos z-10 w-12 h-12 rounded-md bg-black/55 hover:bg-black/75 text-white transition-colors cursor-pointer border-0 flex items-center justify-center"
     >
       {/* Hamburger icon */}
       <svg
